@@ -1,0 +1,12 @@
+{
+  "name": "botas-kds-docs",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Proje raporunu (Word) ve rapor grafiklerini üreten araçlar",
+  "scripts": {
+    "report": "node generate_report.js"
+  },
+  "dependencies": {
+    "docx": "^9.0.0"
+  }
+}

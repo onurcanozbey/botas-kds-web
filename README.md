@@ -20,7 +20,8 @@ uygulamadan oluşur. İkisi yalnızca HTTP/JSON üzerinden konuşur.
 ```
 botas-kds-web/
 ├── backend/          Python · FastAPI · hesaplama motoru (REST API)
-└── frontend/         React · Vite · TypeScript · Tailwind CSS (arayüz)
+├── frontend/         React · Vite · TypeScript · Tailwind CSS (arayüz)
+└── docs/             Proje raporu (Word) ve onu üreten script'ler
 ```
 
 Bu ayrım, motorun arayüzden bağımsız olarak test edilebilmesini ve ileride başka bir
@@ -124,6 +125,12 @@ venv\Scripts\python -m pytest
 36 test: hesaplama motoru (parametre kurtarma, olasılık sınırları, monotonluk, EOQ
 minimumu, servis seviyesi duyarlılığı) ve API sözleşmesi (uç noktalar, doğrulama
 hataları, CSV dışa aktarım, yükle→analiz turu).
+
+### 4. Proje raporu (isteğe bağlı)
+
+Word formatındaki proje raporu `docs/` altındaki script'lerle üretilir; rapordaki
+tüm sayılar ve grafikler çalışan API'nin gerçek çıktısından okunur. Ayrıntı için
+[docs/README.md](docs/README.md).
 
 ---
 

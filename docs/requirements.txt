@@ -1,0 +1,10 @@
+# Rapor grafiklerini üretmek için gereken ek Python bağımlılığı.
+#
+# Bu paket UYGULAMANIN çalışma zamanı bağımlılığı DEĞİLDİR ve bilerek
+# backend/requirements.txt dışında tutulmuştur: web sürümünde grafikler
+# tarayıcıda recharts ile çizilir, sunucu hiçbir görselleştirme kütüphanesi
+# taşımaz. matplotlib yalnızca bu klasördeki rapor betiği için kullanılır.
+#
+# Kurulum (backend sanal ortamına):
+#     backend\venv\Scripts\python.exe -m pip install -r docs\requirements.txt
+matplotlib==3.10.0

@@ -25,3 +25,10 @@ logs/
 # Geçici çıktılar
 outputs/
 tmp/
+
+# Node bağımlılıkları (docs/ altındaki rapor üretim araçları dahil)
+node_modules/
+
+# Rapor üretiminde ara dosya: her çalıştırmada API'den yeniden alınır ve
+# büyük olduğu için depoda tutulmaz (grafik PNG'leri commit'lenir).
+docs/figures/analysis.json
