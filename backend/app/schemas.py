@@ -10,6 +10,7 @@ buradaki alanlarla birebir eşleştirilebilir.
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -262,3 +263,422 @@ class HealthResponse(BaseModel):
 
 class ErrorResponse(BaseModel):
     detail: str
+
+
+# ===========================================================================
+# KALICILIK DESTEKLİ SÜRÜM (v2) ŞEMALARI
+# ===========================================================================
+#
+# Yukarıdakiler CSV tabanlı tek kategorili akışın sözleşmesidir ve olduğu
+# gibi korunur. Aşağıdakiler veritabanı destekli çok kategorili akışa aittir.
+
+
+# ---------------------------------------------------------------------------
+# Kimlik
+# ---------------------------------------------------------------------------
+
+class UserProfile(BaseModel):
+    username: str
+    full_name: str
+    role: Literal["ADMIN", "VIEWER"]
+    role_label: str
+    is_admin: bool
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: Literal["bearer"]
+    user: UserProfile
+
+
+# ---------------------------------------------------------------------------
+# Referans veriler
+# ---------------------------------------------------------------------------
+
+class SiteOut(BaseModel):
+    id: int
+    code: str
+    name: str
+    description: str | None
+    is_active: bool
+
+
+class CategoryInfo(BaseModel):
+    """Kategori ve ona atanmış politika profili."""
+
+    category: str
+    label: str
+    policy: str
+    policy_label: str
+    policy_rationale: str
+    review_policy: str
+    review_policy_label: str
+    default_demand_model: str
+    item_count: int
+
+
+# ---------------------------------------------------------------------------
+# Katalog
+# ---------------------------------------------------------------------------
+
+class CatalogItemBase(BaseModel):
+    code: str = Field(..., min_length=1, max_length=64)
+    display_name: str = Field(..., min_length=1, max_length=120)
+    category: str = Field(..., min_length=1)
+    subcategory: str | None = None
+    item: str | None = None
+    unit_cost_try: float = Field(..., gt=0)
+    holding_cost_rate: float = Field(..., gt=0, le=5)
+    order_cost_try: float = Field(..., ge=0)
+    lead_time_days: float = Field(..., ge=0)
+    lead_time_std_days: float = Field(0.0, ge=0)
+    demand_model_type: str | None = None
+    shelf_life_days: int | None = Field(None, gt=0)
+    criticality_class: Literal["VITAL", "ESSENTIAL", "DESIRABLE"] = "ESSENTIAL"
+
+
+class CatalogItemCreate(CatalogItemBase):
+    weibull_shape_k: float | None = Field(None, gt=0)
+    weibull_scale_lambda: float | None = Field(None, gt=0)
+
+
+class CatalogItemUpdate(BaseModel):
+    """Kısmi güncelleme — yalnızca gönderilen alanlar değişir."""
+
+    display_name: str | None = Field(None, min_length=1, max_length=120)
+    category: str | None = None
+    subcategory: str | None = None
+    item: str | None = None
+    unit_cost_try: float | None = Field(None, gt=0)
+    holding_cost_rate: float | None = Field(None, gt=0, le=5)
+    order_cost_try: float | None = Field(None, ge=0)
+    lead_time_days: float | None = Field(None, ge=0)
+    lead_time_std_days: float | None = Field(None, ge=0)
+    demand_model_type: str | None = None
+    shelf_life_days: int | None = Field(None, gt=0)
+    criticality_class: Literal["VITAL", "ESSENTIAL", "DESIRABLE"] | None = None
+    weibull_shape_k: float | None = Field(None, gt=0)
+    weibull_scale_lambda: float | None = Field(None, gt=0)
+    is_active: bool | None = None
+
+
+class CatalogItemOut(CatalogItemBase):
+    id: int
+    weibull_shape_k: float | None
+    weibull_scale_lambda: float | None
+    abc_class: str | None
+    is_active: bool
+
+
+# ---------------------------------------------------------------------------
+# Kategori parametreleri
+# ---------------------------------------------------------------------------
+
+class CategoryParameterOut(BaseModel):
+    category: str
+    label: str
+    service_level: float
+    review_policy: Literal["CONTINUOUS", "PERIODIC"]
+    review_period_days: int | None
+    default_order_cost_try: float | None
+    default_holding_cost_rate: float | None
+    default_lead_time_days: float | None
+    default_lead_time_std_days: float | None
+    underage_cost_try: float | None
+    overage_cost_try: float | None
+    annual_horizon_months: float
+
+
+class CategoryParameterUpdate(BaseModel):
+    service_level: float | None = Field(None, gt=0.5, lt=1.0)
+    review_policy: Literal["CONTINUOUS", "PERIODIC"] | None = None
+    review_period_days: int | None = Field(None, gt=0, le=365)
+    default_order_cost_try: float | None = Field(None, ge=0)
+    default_holding_cost_rate: float | None = Field(None, gt=0, le=5)
+    default_lead_time_days: float | None = Field(None, ge=0)
+    default_lead_time_std_days: float | None = Field(None, ge=0)
+    underage_cost_try: float | None = Field(None, ge=0)
+    overage_cost_try: float | None = Field(None, ge=0)
+    annual_horizon_months: float | None = Field(None, gt=0, le=60)
+
+
+# ---------------------------------------------------------------------------
+# Stok
+# ---------------------------------------------------------------------------
+
+class InventoryRow(BaseModel):
+    site_id: int
+    site_code: str
+    site_name: str
+    catalog_id: int
+    code: str
+    display_name: str
+    category: str
+    quantity_on_hand: float
+    unit_cost_try: float
+    stock_value_try: float
+
+
+class StockEntryRequest(BaseModel):
+    """Yeni stok girişi formu."""
+
+    site_id: int = Field(..., gt=0)
+    catalog_id: int = Field(..., gt=0)
+    quantity: float = Field(
+        ..., gt=0, description="Girilen miktar pozitif olmalıdır."
+    )
+    unit_cost_try: float | None = Field(
+        None, gt=0, description="Verilirse katalogdaki birim maliyet güncellenir."
+    )
+    order_id: int | None = Field(
+        None, gt=0, description="İlişkili sipariş; verilirse Teslim Alındı'ya çekilir."
+    )
+    note: str | None = Field(None, max_length=500)
+
+
+class StockEntryResponse(BaseModel):
+    site_code: str
+    code: str
+    display_name: str
+    previous_quantity: float
+    added_quantity: float
+    new_quantity: float
+    closed_order_id: int | None
+    message: str
+
+
+# ---------------------------------------------------------------------------
+# Siparişler
+# ---------------------------------------------------------------------------
+
+OrderStatusLiteral = Literal["SUGGESTED", "PLACED", "RECEIVED", "CANCELLED"]
+
+
+class OrderOut(BaseModel):
+    id: int
+    site_id: int
+    site_code: str
+    catalog_id: int
+    code: str
+    display_name: str
+    category: str
+    criticality_class: str
+    status: OrderStatusLiteral
+    status_label: str
+    #: Bu durumdan gidilebilecek durumlar — arayüz düğmelerini bundan üretir.
+    allowed_transitions: list[str]
+    quantity: float
+    unit_cost_try: float | None
+    total_value_try: float | None
+    reorder_point_at_creation: float | None
+    stock_at_creation: float | None
+    suggested_at: datetime
+    placed_at: datetime | None
+    received_at: datetime | None
+    cancelled_at: datetime | None
+    note: str | None
+    created_by: str | None
+
+
+class OrderCreate(BaseModel):
+    site_id: int = Field(..., gt=0)
+    catalog_id: int = Field(..., gt=0)
+    quantity: float = Field(..., gt=0)
+    note: str | None = Field(None, max_length=500)
+
+
+class OrderTransitionRequest(BaseModel):
+    to_status: OrderStatusLiteral
+    note: str | None = Field(None, max_length=500)
+
+
+class OrderGenerateResponse(BaseModel):
+    created: list[OrderOut]
+    skipped_existing: int
+    message: str
+
+
+class OrderBoardColumn(BaseModel):
+    status: OrderStatusLiteral
+    label: str
+    orders: list[OrderOut]
+    total_value_try: float
+
+
+class OrderBoard(BaseModel):
+    """Kanban panosunun tamamı."""
+
+    columns: list[OrderBoardColumn]
+    open_order_count: int
+    total_open_value_try: float
+
+
+# ---------------------------------------------------------------------------
+# Olaylar ve kök neden
+# ---------------------------------------------------------------------------
+
+RootCauseLiteral = Literal["INSAN", "YONTEM", "MALZEME", "MAKINE", "OLCUM"]
+EventTypeLiteral = Literal["STOCKOUT", "DELAY", "QUALITY", "EXPIRY"]
+
+
+class StockoutEventCreate(BaseModel):
+    site_id: int = Field(..., gt=0)
+    catalog_id: int | None = Field(None, gt=0)
+    category: str = Field(..., min_length=1)
+    event_type: EventTypeLiteral = "STOCKOUT"
+    root_cause: RootCauseLiteral
+    occurred_at: datetime | None = None
+    note: str | None = Field(None, max_length=1000)
+
+
+class StockoutEventOut(BaseModel):
+    id: int
+    site_id: int
+    site_code: str
+    catalog_id: int | None
+    code: str | None
+    display_name: str | None
+    category: str
+    event_type: EventTypeLiteral
+    event_type_label: str
+    root_cause: RootCauseLiteral
+    root_cause_label: str
+    occurred_at: datetime
+    note: str | None
+    reported_by: str | None
+
+
+class ParetoBar(BaseModel):
+    root_cause: str
+    label: str
+    count: int
+    share: float
+    cumulative_share: float
+
+
+class ParetoResponse(BaseModel):
+    """Kök neden Pareto analizi — sayısal seri; çizim frontend'de."""
+
+    bars: list[ParetoBar]
+    total_events: int
+    #: Olayların %80'ini açıklayan kök nedenler (hayati azınlık).
+    vital_few: list[str]
+    by_event_type: dict[str, int]
+
+
+# ---------------------------------------------------------------------------
+# Katalog analizi (çok kategorili)
+# ---------------------------------------------------------------------------
+
+class ItemDecisionOut(BaseModel):
+    code: str
+    display_name: str
+    category: str
+    subcategory: str | None
+    site_code: str | None
+    site_name: str | None
+
+    policy: str
+    policy_label: str
+    review_policy: str
+    demand_model_type: str
+    policy_rationale: str
+    policy_overridden_by_criticality: bool
+
+    expected_demand_annual: float
+    expected_demand_lead_time: float
+    demand_std_lead_time: float
+
+    service_level: float
+    z_value: float
+    safety_stock: float
+    reorder_point: float
+    min_level: float
+    max_level: float
+    suggested_order_quantity: float
+
+    current_stock: float | None
+    stock_gap: float | None
+    stock_status: StockStatusLiteral
+
+    unit_cost_try: float
+    annual_usage_value_try: float
+    total_annual_cost_try: float
+
+    criticality_class: str
+    criticality_label: str
+    abc_class: str | None
+    priority: int | None
+    priority_label: str | None
+
+    lead_time_days: float
+    lead_time_std_days: float
+    shelf_life_days: int | None
+
+    extras: dict
+    warnings: list[str]
+
+
+class CatalogKpi(BaseModel):
+    item_count: int
+    site_count: int
+    category_count: int
+    total_stock_value_try: float
+    total_annual_cost_try: float
+    total_expected_demand_annual: float
+    reorder_triggered_count: int
+    warning_count: int
+    #: Stok açığı olan HAYATİ kalemler — ABC'de C sınıfı olsalar bile
+    #: en yüksek önceliklidir (ör. baret).
+    vital_at_risk_count: int
+    reorder_triggered_items: list[dict]
+
+
+class AbcBucket(BaseModel):
+    item_count: int
+    item_share: float
+    value: float
+    value_share: float
+
+
+class CatalogAnalysisResponse(BaseModel):
+    site_code: str | None
+    decisions: list[ItemDecisionOut]
+    kpi: CatalogKpi
+    abc_distribution: dict[str, AbcBucket]
+    abc_curve: list[dict]
+    warnings: list[str]
+
+
+class SiteSummary(BaseModel):
+    site_code: str
+    site_name: str
+    item_count: int
+    stock_value_try: float
+    reorder_triggered_count: int
+    vital_at_risk_count: int
+    open_order_count: int
+
+
+class OverviewResponse(BaseModel):
+    """Genel Özet — tüm yerleşkelerin birleşik görünümü."""
+
+    kpi: CatalogKpi
+    abc_distribution: dict[str, AbcBucket]
+    sites: list[SiteSummary]
+    open_order_count: int
+    total_open_order_value_try: float
+
+
+# ---------------------------------------------------------------------------
+# Denetim izi
+# ---------------------------------------------------------------------------
+
+class AuditLogOut(BaseModel):
+    id: int
+    at: datetime
+    username: str
+    action: str
+    entity_type: str
+    entity_id: str | None
+    detail: str | None

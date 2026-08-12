@@ -13,15 +13,41 @@ Etkileşimli API dokümantasyonu:
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .api.routes import router
+from .api.routes_auth import router as auth_router
+from .api.routes_catalog import router as catalog_router
+from .api.routes_inventory import router as inventory_router
+from .api.routes_orders import router as orders_router
 from .config import settings
+from .db.base import SessionLocal, create_all
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Uygulama açılışında şemayı hazırlar ve boşsa sentetik veriyi yükler.
+
+    `seed_database` dolu bir veritabanına dokunmaz, bu yüzden her açılışta
+    güvenle çağrılabilir. Böylece yeni bir geliştirici depoyu klonlayıp
+    tek komutla çalışan bir sistem elde eder.
+    """
+    create_all()
+
+    from .db.seed import seed_database
+
+    with SessionLocal() as session:
+        seed_database(session)
+
+    yield
 
 app = FastAPI(
     title=settings.app_name,
     version=settings.version,
+    lifespan=lifespan,
     description=(
         "Weibull güvenilirlik modeli ile dinamik talep tahmini yapan ve bu "
         "tahmini EOQ / Güvenlik Stoku / Yeniden Sipariş Noktası hesabına "
@@ -40,7 +66,15 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+#  v1 — CSV tabanlı tek kategorili analiz akışı (kimlik doğrulama gerektirmez,
+#  geriye uyumluluk için korunuyor).
 app.include_router(router)
+
+#  v2 — kalıcılık destekli çok kategorili akış (kimlik doğrulama gerektirir).
+app.include_router(auth_router)
+app.include_router(catalog_router)
+app.include_router(inventory_router)
+app.include_router(orders_router)
 
 
 @app.get("/", tags=["sistem"])
