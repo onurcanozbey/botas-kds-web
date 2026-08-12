@@ -1,0 +1,27 @@
+# ---------------------------------------------------------------------------
+# Frontend (React / Vite / TypeScript) .gitignore
+# ---------------------------------------------------------------------------
+
+# Bağımlılıklar
+node_modules/
+.pnp
+.pnp.js
+
+# Derleme çıktısı
+dist/
+dist-ssr/
+build/
+*.local
+
+# Vite / TypeScript önbelleği
+.vite/
+*.tsbuildinfo
+
+# Test kapsamı
+coverage/
+
+# Paket yöneticisi logları
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*

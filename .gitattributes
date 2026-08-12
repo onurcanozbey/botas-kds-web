@@ -1,0 +1,16 @@
+# Depoda satır sonları daima LF olarak saklanır; Windows'ta çalışma kopyasına
+# CRLF olarak açılır. Böylece farklı işletim sistemlerinde çalışıldığında
+# dosyaların tamamı "değişmiş" gibi görünmez.
+* text=auto eol=lf
+
+# Windows'a özgü betikler CRLF ile kalmalı (PowerShell/CMD uyumu).
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# İkili dosyalar dönüştürülmemeli.
+*.png binary
+*.jpg binary
+*.ico binary
+*.xlsx binary
+*.docx binary

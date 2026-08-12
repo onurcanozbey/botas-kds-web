@@ -1,0 +1,35 @@
+# ---------------------------------------------------------------------------
+# Backend (Python / FastAPI) .gitignore
+# ---------------------------------------------------------------------------
+
+# Sanal ortam
+venv/
+.venv/
+env/
+ENV/
+
+# Python bytecode
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Paketleme / dağıtım
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# Test & kapsam (coverage)
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Üretilen örnek veri (data_generator ile her an yeniden üretilebilir)
+data/generated_*.csv

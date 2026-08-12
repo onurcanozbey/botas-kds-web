@@ -1,0 +1,156 @@
+@import 'tailwindcss';
+
+/* ---------------------------------------------------------------------------
+   Tasarım Belirteçleri (Design Tokens)
+   Tailwind v4'te tema, CSS içinde @theme bloğu ile tanımlanır. Buradaki her
+   anahtar otomatik olarak bir yardımcı sınıf üretir (örn. --color-brand-600
+   -> bg-brand-600, text-brand-600, border-brand-600).
+--------------------------------------------------------------------------- */
+@theme {
+  /* Kurumsal ana renk (lacivert-mavi) */
+  --color-brand-50: #eef4fb;
+  --color-brand-100: #d8e6f6;
+  --color-brand-200: #b4cded;
+  --color-brand-300: #82ace0;
+  --color-brand-400: #4f85d0;
+  --color-brand-500: #2e66bb;
+  --color-brand-600: #1f4e9c;
+  --color-brand-700: #1a3e7d;
+  --color-brand-800: #173463;
+  --color-brand-900: #142c52;
+
+  /* Durum renkleri - stok uyarı seviyeleri */
+  --color-critical-50: #fef2f2;
+  --color-critical-200: #fecaca;
+  --color-critical-500: #ef4444;
+  --color-critical-600: #dc2626;
+  --color-critical-700: #b91c1c;
+
+  --color-caution-50: #fffbeb;
+  --color-caution-200: #fde68a;
+  --color-caution-500: #f59e0b;
+  --color-caution-600: #d97706;
+  --color-caution-700: #b45309;
+
+  --color-healthy-50: #f0fdf4;
+  --color-healthy-200: #bbf7d0;
+  --color-healthy-500: #22c55e;
+  --color-healthy-600: #16a34a;
+  --color-healthy-700: #15803d;
+
+  /* Grafik serisi paleti - donanım türlerine sırayla atanır.
+     Ardışık renkler arasında hem ton hem parlaklık farkı olacak şekilde
+     seçildi; böylece renk körlüğünde ve gri baskıda da ayırt edilebilirler. */
+  --color-series-1: #1f4e9c;
+  --color-series-2: #e0761b;
+  --color-series-3: #178a72;
+  --color-series-4: #b0357a;
+  --color-series-5: #6b4fc4;
+  --color-series-6: #8a7413;
+
+  --font-sans:
+    'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto,
+    'Helvetica Neue', Arial, sans-serif;
+}
+
+/* ---------------------------------------------------------------------------
+   Temel katman
+--------------------------------------------------------------------------- */
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply bg-slate-100 text-slate-800 antialiased;
+    font-family: var(--font-sans);
+    font-feature-settings: 'tnum' 1; /* tablolarda rakamlar hizalı dursun */
+  }
+
+  /* Klavye ile gezinenler için görünür odak halkası */
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-brand-500;
+  }
+
+  /* Sayısal tablo hücrelerinde sabit genişlikli rakamlar */
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Bileşen yardımcıları
+--------------------------------------------------------------------------- */
+/* Düğmelerin ortak iskeleti. Tailwind v4'te @apply yalnızca gerçek
+   utility'leri tanıdığı için `btn`, @layer components yerine @utility ile
+   tanımlanır; böylece aşağıdaki varyantlar onu @apply ile devralabilir. */
+@utility btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: --spacing(2);
+  cursor: pointer;
+  border-radius: var(--radius-lg);
+  padding-inline: --spacing(4);
+  padding-block: --spacing(2);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+  font-weight: 500;
+  transition-property: color, background-color, border-color;
+  transition-duration: 150ms;
+
+  &:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+}
+
+@layer components {
+  .card {
+    @apply rounded-xl border border-slate-200 bg-white shadow-sm;
+  }
+
+  .card-header {
+    @apply flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4;
+  }
+
+  .card-title {
+    @apply text-sm font-semibold tracking-wide text-slate-900 uppercase;
+  }
+
+  .btn-primary {
+    @apply btn bg-brand-600 text-white hover:bg-brand-700;
+  }
+
+  .btn-secondary {
+    @apply btn border border-slate-300 bg-white text-slate-700 hover:bg-slate-50;
+  }
+
+  .btn-ghost {
+    @apply btn text-slate-600 hover:bg-slate-100 hover:text-slate-900;
+  }
+}
+
+/* Yatay kaydırılabilir alanlarda daha ince kaydırma çubuğu */
+.thin-scroll::-webkit-scrollbar {
+  height: 8px;
+  width: 8px;
+}
+.thin-scroll::-webkit-scrollbar-thumb {
+  @apply rounded-full bg-slate-300;
+}
+.thin-scroll::-webkit-scrollbar-thumb:hover {
+  @apply bg-slate-400;
+}
+
+/* Hareketi azaltma tercihi olan kullanıcılar için animasyonları kıs */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

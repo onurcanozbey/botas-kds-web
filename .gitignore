@@ -1,0 +1,27 @@
+# ---------------------------------------------------------------------------
+# Kök .gitignore - her iki alt projeyi de ilgilendiren ortak kurallar
+# ---------------------------------------------------------------------------
+
+# İşletim sistemi
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editör / IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Ortam değişkenleri (gizli anahtarlar asla commit'lenmez)
+.env
+.env.local
+.env.*.local
+
+# Log dosyaları
+*.log
+logs/
+
+# Geçici çıktılar
+outputs/
+tmp/
