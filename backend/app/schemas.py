@@ -41,6 +41,15 @@ class FleetRecord(BaseModel):
     order_cost_try: float = Field(..., ge=0, description="Sipariş başına sabit maliyet (TL)")
     lead_time_days: float = Field(..., ge=0, description="Tedarik süresi (gün)")
     current_spare_stock: float = Field(..., ge=0, description="Mevcut yedek stok adedi")
+    lead_time_std_days: float | None = Field(
+        None,
+        ge=0,
+        description=(
+            "Tedarik süresi standart sapması (gün). Verilmezse ortalamanın %25'i "
+            "varsayılır; sıfır varsaymak tedarikçinin hiç gecikmediği anlamına "
+            "gelirdi ve güvenlik stokunu sistematik olarak düşük hesaplardı."
+        ),
+    )
 
 
 class AnalysisParameters(BaseModel):
@@ -102,6 +111,7 @@ class DecisionRow(BaseModel):
     fleet_size: int
     mean_fleet_age_months: float
     lead_time_days: float
+    lead_time_std_days: float
     expected_failures_annual: float
     expected_failures_lead_time: float
     std_failures_lead_time: float
@@ -109,7 +119,15 @@ class DecisionRow(BaseModel):
     z_value: float
     economic_order_quantity: float
     safety_stock: float
+    #: Güvenlik stokunun belirsizlik kaynaklarına göre dökümü. Tedarik
+    #: süresi payı baskınsa çözüm daha fazla stok değil, tedarikçi
+    #: performansını iyileştirmek olabilir.
+    safety_stock_from_demand: float
+    safety_stock_from_lead_time: float
     reorder_point: float
+    #: Basit görünüm: min = ROP, max = ROP + Q*.
+    min_level: float
+    max_level: float
     current_stock: float | None
     stock_gap: float | None
     stock_status: StockStatusLiteral

@@ -127,6 +127,9 @@ def run_kds_pipeline(
         order_cost = float(first["order_cost_try"])
         lead_time_days = float(first["lead_time_days"])
         current_stock = float(first["current_spare_stock"])
+        # Tedarik süresi standart sapması opsiyoneldir; io_utils yoksa
+        # ortalamanın sabit bir oranını doldurur.
+        lead_time_std_days = float(first.get("lead_time_std_days", 0.0) or 0.0)
 
         # Donanım türü içinde maliyet parametreleri tutarsızsa kullanıcıyı uyar:
         # ilk satır kullanılır, ama sessizce yapılmaz.
@@ -164,6 +167,8 @@ def run_kds_pipeline(
             order_cost=order_cost,
             service_level=service_level,
             current_stock=current_stock,
+            lead_time_months=lead_months if lead_months > 0 else None,
+            lead_time_std_months=lead_time_std_days / DAYS_PER_MONTH,
         )
 
         fleet_size = int(fleet_hw["quantity"].sum())
@@ -183,6 +188,7 @@ def run_kds_pipeline(
                     1,
                 ),
                 "lead_time_days": lead_time_days,
+                "lead_time_std_days": round(lead_time_std_days, 1),
                 "expected_failures_annual": round(annual["expected_failures"], 2),
                 "expected_failures_lead_time": round(lead["expected_failures"], 2),
                 "std_failures_lead_time": round(lead["std"], 3),
@@ -190,7 +196,12 @@ def run_kds_pipeline(
                 "z_value": round(policy.z_value, 3),
                 "economic_order_quantity": round(policy.economic_order_quantity, 1),
                 "safety_stock": round(policy.safety_stock, 1),
+                "safety_stock_from_demand": round(policy.safety_stock_from_demand, 1),
+                "safety_stock_from_lead_time": round(policy.safety_stock_from_lead_time, 1),
                 "reorder_point": round(policy.reorder_point, 1),
+                # Basit görünüm (teknik olmayan kullanıcılar için).
+                "min_level": round(policy.min_level, 1),
+                "max_level": round(policy.max_level, 1),
                 "current_stock": current_stock,
                 "stock_gap": round(policy.stock_gap, 1) if policy.stock_gap is not None else None,
                 "stock_status": policy.stock_status.value,

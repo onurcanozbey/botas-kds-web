@@ -30,6 +30,18 @@ FLEET_INVENTORY_COLUMNS: tuple[str, ...] = (
     "current_spare_stock",
 )
 
+#: Opsiyonel sütunlar. Yoksa hesap yine çalışır; varsa daha iyi bir model
+#: kurulur. `lead_time_std_days` verilmezse tedarik süresi SABİT kabul
+#: edilir ve güvenlik stoku yalnızca talep belirsizliğinden hesaplanır.
+FLEET_OPTIONAL_COLUMNS: tuple[str, ...] = ("lead_time_std_days",)
+
+#: Tedarik süresi std'si verilmemişse varsayılan olarak ortalamanın bu
+#: oranı kullanılır. %25, tedarik süresi değişkenliği ölçülmemiş kurumlar
+#: için literatürde yaygın bir başlangıç varsayımıdır; sıfır varsaymak
+#: (tedarikçi hiç gecikmez) gerçekçi değildir ve güvenlik stokunu
+#: sistematik olarak düşük hesaplar.
+DEFAULT_LEAD_TIME_CV = 0.25
+
 _FLEET_NUMERIC_COLUMNS = list(FLEET_INVENTORY_COLUMNS[1:])
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
@@ -113,9 +125,10 @@ def validate_fleet_inventory(df: pd.DataFrame) -> pd.DataFrame:
     df = _normalize_columns(df)
     _require_columns(df, FLEET_INVENTORY_COLUMNS, "Filo envanteri")
 
-    out = df[list(FLEET_INVENTORY_COLUMNS)].copy()
+    present_optional = [c for c in FLEET_OPTIONAL_COLUMNS if c in df.columns]
+    out = df[list(FLEET_INVENTORY_COLUMNS) + present_optional].copy()
     out["hardware_type"] = out["hardware_type"].astype(str).str.strip()
-    for col in _FLEET_NUMERIC_COLUMNS:
+    for col in _FLEET_NUMERIC_COLUMNS + present_optional:
         out[col] = pd.to_numeric(out[col], errors="coerce")
 
     invalid = out[_FLEET_NUMERIC_COLUMNS].isna().any(axis=1)
@@ -136,6 +149,14 @@ def validate_fleet_inventory(df: pd.DataFrame) -> pd.DataFrame:
             "Filo envanterinde negatif cihaz yaşı veya sıfır/negatif birim maliyet "
             f"içeren {len(negative)} satır var; bunları düzeltip tekrar yükleyin."
         )
+
+    # Tedarik süresi standart sapması: verilmemişse ortalamanın sabit bir
+    # oranı varsayılır. Negatif değerler anlamsızdır, sıfıra çekilir.
+    if "lead_time_std_days" in out.columns:
+        fallback = out["lead_time_days"] * DEFAULT_LEAD_TIME_CV
+        out["lead_time_std_days"] = out["lead_time_std_days"].fillna(fallback).clip(lower=0.0)
+    else:
+        out["lead_time_std_days"] = out["lead_time_days"] * DEFAULT_LEAD_TIME_CV
 
     return out.reset_index(drop=True)
 

@@ -29,6 +29,8 @@ export interface FleetRecord {
   order_cost_try: number
   lead_time_days: number
   current_spare_stock: number
+  /** Tedarik süresi standart sapması (gün). Verilmezse ortalamanın %25'i varsayılır. */
+  lead_time_std_days?: number | null
 }
 
 export interface AnalysisParameters {
@@ -64,6 +66,7 @@ export interface DecisionRow {
   fleet_size: number
   mean_fleet_age_months: number
   lead_time_days: number
+  lead_time_std_days: number
   expected_failures_annual: number
   expected_failures_lead_time: number
   std_failures_lead_time: number
@@ -71,7 +74,17 @@ export interface DecisionRow {
   z_value: number
   economic_order_quantity: number
   safety_stock: number
+  /**
+   * Güvenlik stokunun belirsizlik kaynaklarına göre dökümü.
+   * Tedarik süresi payı baskınsa çözüm daha fazla stok değil, tedarikçi
+   * performansını iyileştirmek olabilir.
+   */
+  safety_stock_from_demand: number
+  safety_stock_from_lead_time: number
   reorder_point: number
+  /** Basit görünüm: min = ROP, max = ROP + Q*. */
+  min_level: number
+  max_level: number
   current_stock: number | null
   /** ROP - mevcut stok; pozitifse stok açığı var demektir. */
   stock_gap: number | null
