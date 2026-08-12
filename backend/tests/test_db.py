@@ -1,0 +1,230 @@
+"""
+Kalıcılık katmanı testleri (Faz 0)
+====================================
+
+Şema bütünlüğü, seed tutarlılığı ve şifre/JWT altyapısı.
+"""
+
+from __future__ import annotations
+
+import pytest
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+
+from app.core import data_generator as gen
+from app.core.enums import Category, DemandModelType, UserRole
+from app.db.models import (
+    CategoryParameter,
+    DemandObservation,
+    FailureRecord,
+    FleetCohort,
+    HardwareCatalog,
+    InventorySnapshot,
+    Site,
+    User,
+)
+from app.db.seed import is_seeded, seed_database
+from app.security import (
+    AuthError,
+    create_access_token,
+    decode_access_token,
+    hash_password,
+    verify_password,
+)
+
+
+# ---------------------------------------------------------------------------
+# Seed
+# ---------------------------------------------------------------------------
+
+def test_seed_populates_every_table(seeded_session):
+    assert seeded_session.query(Site).count() == 3
+    assert seeded_session.query(HardwareCatalog).count() == len(gen.CATALOG)
+    assert seeded_session.query(User).count() == 2
+    assert seeded_session.query(CategoryParameter).count() == len(gen.CATEGORY_DEFAULTS)
+    assert seeded_session.query(FleetCohort).count() > 0
+    assert seeded_session.query(InventorySnapshot).count() > 0
+    assert seeded_session.query(DemandObservation).count() > 0
+    assert seeded_session.query(FailureRecord).count() > 0
+
+
+def test_seed_is_idempotent(db_session):
+    first = seed_database(db_session, force=True)
+    assert "skipped" not in first
+
+    # İkinci çağrı dolu veritabanına dokunmamalı.
+    second = seed_database(db_session)
+    assert second == {"skipped": 1}
+    assert db_session.query(HardwareCatalog).count() == len(gen.CATALOG)
+
+
+def test_is_seeded_reflects_state(db_session):
+    assert is_seeded(db_session) is False
+    seed_database(db_session, force=True)
+    assert is_seeded(db_session) is True
+
+
+def test_all_seven_categories_present(seeded_session):
+    categories = set(seeded_session.scalars(select(HardwareCatalog.category)).all())
+    assert categories == {c.value for c in Category}
+
+
+def test_every_category_has_parameters(seeded_session):
+    catalog_categories = set(seeded_session.scalars(select(HardwareCatalog.category)).all())
+    param_categories = set(seeded_session.scalars(select(CategoryParameter.category)).all())
+    assert catalog_categories <= param_categories
+
+
+def test_ppe_targets_high_service_level(seeded_session):
+    """PPE kalemleri Vital'dir; hedef servis seviyesi belirgin şekilde yüksek olmalı."""
+    ppe = seeded_session.scalar(
+        select(CategoryParameter).where(CategoryParameter.category == Category.PPE.value)
+    )
+    assert ppe.service_level >= 0.99
+
+    furniture = seeded_session.scalar(
+        select(CategoryParameter).where(CategoryParameter.category == Category.MOBILYA.value)
+    )
+    assert ppe.service_level > furniture.service_level
+
+
+def test_perishable_items_have_shelf_life(seeded_session):
+    food = seeded_session.scalars(
+        select(HardwareCatalog).where(HardwareCatalog.category == Category.GIDA.value)
+    ).all()
+    assert food
+    assert all(item.shelf_life_days is not None and item.shelf_life_days > 0 for item in food)
+
+
+def test_only_weibull_items_have_fleet_cohorts(seeded_session):
+    """Gıda veya PPE gibi tüketim kalemlerinin 'sahada yaşlanan cihazı' yoktur."""
+    rows = seeded_session.execute(
+        select(HardwareCatalog.demand_model_type, func.count(FleetCohort.id))
+        .join(FleetCohort, FleetCohort.catalog_id == HardwareCatalog.id)
+        .group_by(HardwareCatalog.demand_model_type)
+    ).all()
+
+    assert rows, "hiç kohort üretilmemiş"
+    for demand_model, count in rows:
+        assert demand_model == DemandModelType.WEIBULL_RELIABILITY.value
+        assert count > 0
+
+
+def test_time_series_items_have_demand_history(seeded_session):
+    """Arıza tabanlı olmayan her kalem için geçmiş tüketim kaydı olmalı."""
+    non_weibull = seeded_session.scalars(
+        select(HardwareCatalog.id).where(
+            HardwareCatalog.demand_model_type != DemandModelType.WEIBULL_RELIABILITY.value
+        )
+    ).all()
+    assert non_weibull
+
+    with_history = set(
+        seeded_session.scalars(select(DemandObservation.catalog_id).distinct()).all()
+    )
+    assert set(non_weibull) <= with_history
+
+
+def test_every_site_has_inventory_for_every_item(seeded_session):
+    sites = seeded_session.query(Site).count()
+    items = seeded_session.query(HardwareCatalog).count()
+    assert seeded_session.query(InventorySnapshot).count() == sites * items
+
+
+def test_construction_demand_is_lumpy(seeded_session):
+    """İnşaat malzemesi talebi patlamalı olmalı: değişim katsayısı yüksek.
+
+    Bu desen, MRP-lite motorunun neden ayrı bir yol izlediğini doğrular.
+    """
+    import statistics
+
+    def cv_for(category: str) -> float:
+        values = seeded_session.scalars(
+            select(DemandObservation.quantity_consumed)
+            .join(HardwareCatalog, HardwareCatalog.id == DemandObservation.catalog_id)
+            .where(HardwareCatalog.category == category)
+        ).all()
+        mean = statistics.fmean(values)
+        return statistics.pstdev(values) / mean if mean else 0.0
+
+    assert cv_for(Category.INSAAT_MALZEMELERI.value) > cv_for(Category.PPE.value)
+
+
+# ---------------------------------------------------------------------------
+# Şema kısıtları
+# ---------------------------------------------------------------------------
+
+def test_catalog_code_is_unique(seeded_session):
+    duplicate = HardwareCatalog(
+        code="Sunucu_HDD",  # zaten var
+        display_name="Kopya",
+        category=Category.IT_DONANIM.value,
+        unit_cost_try=1.0,
+        holding_cost_rate=0.1,
+        order_cost_try=1.0,
+        lead_time_days=1.0,
+    )
+    seeded_session.add(duplicate)
+    with pytest.raises(IntegrityError):
+        seeded_session.commit()
+    seeded_session.rollback()
+
+
+def test_inventory_requires_existing_site(seeded_session):
+    """Yabancı anahtar kısıtı açık olmalı (SQLite'ta varsayılan kapalıdır)."""
+    item = seeded_session.query(HardwareCatalog).first()
+    orphan = InventorySnapshot(site_id=9999, catalog_id=item.id, quantity_on_hand=5)
+    seeded_session.add(orphan)
+    with pytest.raises(IntegrityError):
+        seeded_session.commit()
+    seeded_session.rollback()
+
+
+# ---------------------------------------------------------------------------
+# Şifre ve jeton
+# ---------------------------------------------------------------------------
+
+def test_password_hash_round_trip():
+    hashed = hash_password("gizli-sifre")
+    assert hashed != "gizli-sifre"
+    assert verify_password("gizli-sifre", hashed) is True
+    assert verify_password("yanlis", hashed) is False
+
+
+def test_password_hash_rejects_overlong_input():
+    with pytest.raises(ValueError):
+        hash_password("a" * 100)
+
+
+def test_verify_password_survives_corrupt_hash():
+    assert verify_password("herhangi", "bu-bir-hash-degil") is False
+
+
+def test_seeded_users_can_authenticate(seeded_session):
+    from app.config import settings
+
+    admin = seeded_session.scalar(select(User).where(User.username == "admin"))
+    assert admin.role == UserRole.ADMIN.value
+    assert verify_password(settings.seed_admin_password, admin.password_hash)
+
+    viewer = seeded_session.scalar(select(User).where(User.username == "izleyici"))
+    assert viewer.role == UserRole.VIEWER.value
+
+
+def test_jwt_round_trip():
+    token = create_access_token("admin", UserRole.ADMIN)
+    payload = decode_access_token(token)
+    assert payload["sub"] == "admin"
+    assert payload["role"] == UserRole.ADMIN.value
+
+
+def test_jwt_rejects_tampered_token():
+    token = create_access_token("admin", UserRole.ADMIN)
+    with pytest.raises(AuthError):
+        decode_access_token(token + "bozuk")
+
+
+def test_jwt_rejects_expired_token():
+    token = create_access_token("admin", UserRole.ADMIN, expires_minutes=-1)
+    with pytest.raises(AuthError, match="süresi doldu"):
+        decode_access_token(token)

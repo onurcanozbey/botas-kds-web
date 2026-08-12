@@ -18,7 +18,7 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "BOTAŞ IT KDS API"
-    version: str = "1.0.0"
+    version: str = "2.0.0"
     debug: bool = True
 
     # Vite geliştirme sunucusunun varsayılan adresleri.
@@ -26,6 +26,22 @@ class Settings(BaseSettings):
         "http://localhost:5173",
         "http://127.0.0.1:5173",
     ]
+
+    # --- Kalıcılık ---------------------------------------------------------
+    #: SQLite dosya yolu. Testler bunu bellek içi veritabanıyla değiştirir.
+    database_url: str = "sqlite:///./botas_kds.db"
+
+    # --- Kimlik doğrulama --------------------------------------------------
+    #: JWT imzalama anahtarı. ÜRETİMDE mutlaka ortam değişkeniyle
+    #: geçersiz kılınmalıdır (backend/.env içinde JWT_SECRET_KEY=...).
+    jwt_secret_key: str = "gelistirme-ortami-icin-guvensiz-varsayilan-anahtar"
+    jwt_algorithm: str = "HS256"
+    jwt_expire_minutes: int = 8 * 60  # bir mesai günü
+
+    #: Seed sırasında oluşturulan demo hesapların şifresi. PoC kolaylığı;
+    #: gerçek kullanımda ilk girişte değiştirilmelidir.
+    seed_admin_password: str = "admin123"
+    seed_viewer_password: str = "viewer123"
 
 
 settings = Settings()

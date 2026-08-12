@@ -15,6 +15,13 @@ scipy==1.15.0
 # Excel (.xlsx) dosya yükleme desteği
 openpyxl==3.1.5
 
+# Kalıcılık (SQLite + ORM)
+SQLAlchemy==2.0.36
+
+# Kimlik doğrulama (JWT üretimi + şifre hash'leme)
+PyJWT==2.10.1
+bcrypt==4.2.1
+
 # Test
 pytest==8.3.4
 httpx==0.28.1

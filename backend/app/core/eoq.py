@@ -39,26 +39,31 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from enum import Enum
 
 import numpy as np
 from scipy import stats
 
+# StockStatus, kalıcılık ve API katmanlarıyla paylaşıldığı için ortak enum
+# modülüne taşındı. Buradan yeniden dışa aktarılır; `eoq.StockStatus`
+# kullanan mevcut kod ve testler çalışmaya devam eder.
+from .enums import StockStatus
 
-class StockStatus(str, Enum):
-    """Mevcut stokun yeniden sipariş noktasına göre durumu."""
-
-    REORDER = "REORDER"        # stok <= ROP  -> sipariş tetiklenmeli
-    WARNING = "WARNING"        # stok, ROP'un %25 üzerinde kalan dar bantta
-    OK = "OK"                  # stok yeterli
-    UNKNOWN = "UNKNOWN"        # mevcut stok bilgisi verilmemiş
+__all__ = [
+    "StockStatus",
+    "EOQResult",
+    "z_from_service_level",
+    "economic_order_quantity",
+    "combined_safety_stock",
+    "compute_eoq_policy",
+    "cost_curve_points",
+]
 
 
 @dataclass
 class EOQResult:
     hardware_type: str
     annual_demand: float                 # D
-    demand_std_lead_time: float          # sigma_L
+    demand_std_lead_time: float          # sigma_L (birleşik)
     lead_time_demand: float              # d_L
     order_cost: float                    # S
     holding_cost_per_unit: float         # H
@@ -74,6 +79,17 @@ class EOQResult:
     current_stock: float | None = None
     stock_status: StockStatus = StockStatus.UNKNOWN
     stock_gap: float | None = None       # ROP - mevcut stok (pozitifse açık var)
+
+    #: Basit görünüm (teknik olmayan kullanıcılar için): min = ROP,
+    #: max = ROP + Q*. "Şu seviyeye düşünce şu seviyeye kadar doldur."
+    min_level: float = 0.0
+    max_level: float = 0.0
+
+    #: Güvenlik stokunun hangi belirsizlik kaynağından geldiğinin dökümü.
+    #: Tedarik süresi belirsizliği baskınsa, çözüm daha fazla stok değil
+    #: tedarikçi performansını iyileştirmek olabilir.
+    safety_stock_from_demand: float = 0.0
+    safety_stock_from_lead_time: float = 0.0
 
 
 def z_from_service_level(service_level: float) -> float:
@@ -92,6 +108,51 @@ def economic_order_quantity(
     if holding_cost <= 0:
         raise ValueError("holding_cost sıfırdan büyük olmalıdır.")
     return math.sqrt((2.0 * annual_demand * order_cost) / holding_cost)
+
+
+def combined_safety_stock(
+    z: float,
+    lead_time_months: float,
+    demand_std_per_month: float,
+    demand_rate_per_month: float,
+    lead_time_std_months: float,
+) -> tuple[float, float, float]:
+    """Talep VE tedarik süresi belirsizliğini birlikte içeren güvenlik stoku.
+
+        SS = z · sqrt( L·σ_D²  +  D²·σ_L² )
+
+    Terimlerin anlamı:
+      * ``L·σ_D²``  — tedarik süresi boyunca talebin dalgalanması. Tedarik
+        süresi uzadıkça maruz kalınan talep belirsizliği doğrusal büyür.
+      * ``D²·σ_L²`` — tedarik süresinin kendisinin dalgalanması. Talep hızı
+        yüksekse, tedarikçinin bir hafta gecikmesi çok daha fazla adete
+        karşılık gelir; bu yüzden D'nin KARESİ ile ölçeklenir.
+
+    Önceki sürümde yalnızca birinci terim vardı (σ_L doğrudan Weibull'dan
+    tedarik süresi ufku için hesaplanıyordu) ve tedarik süresi sabit
+    varsayılıyordu. Gerçekte tedarik süresi de rastgeledir; özellikle uzun
+    ve değişken tedarik süreli kalemlerde (ör. 90±30 gün) ikinci terim
+    birinciyi baskılar.
+
+    Birimler AY cinsindendir; çağıranın gün→ay çevrimini yapmış olması
+    beklenir.
+
+    Returns
+    -------
+    (toplam_ss, talepten_gelen_pay, tedarik_suresinden_gelen_pay)
+        Paylar, ilgili terim tek başına olsaydı üretilecek güvenlik
+        stokudur; bu ikisinin toplamı toplam SS'e eşit DEĞİLDİR (karekök
+        içinde toplanırlar). Amaç hangi kaynağın baskın olduğunu göstermek.
+    """
+    lead_time_months = max(lead_time_months, 0.0)
+    demand_variance_term = lead_time_months * (demand_std_per_month ** 2)
+    lead_time_variance_term = (demand_rate_per_month ** 2) * (lead_time_std_months ** 2)
+
+    total = z * math.sqrt(max(demand_variance_term + lead_time_variance_term, 0.0))
+    from_demand = z * math.sqrt(max(demand_variance_term, 0.0))
+    from_lead_time = z * math.sqrt(max(lead_time_variance_term, 0.0))
+
+    return max(total, 0.0), max(from_demand, 0.0), max(from_lead_time, 0.0)
 
 
 def _classify_stock(current_stock: float | None, reorder_point: float) -> StockStatus:
@@ -120,19 +181,33 @@ def compute_eoq_policy(
     order_cost: float,
     service_level: float = 0.95,
     current_stock: float | None = None,
+    lead_time_months: float | None = None,
+    lead_time_std_months: float = 0.0,
 ) -> EOQResult:
     """Tek bir donanım türü için tam envanter politikasını hesaplar.
 
     Parameters
     ----------
-    annual_expected_failures : Aşama 1'den, yıllık ufuk için E[arıza]
-    lead_time_expected_failures : Aşama 1'den, tedarik süresi ufku için E[arıza]
-    lead_time_failure_std : Aşama 1'den, tedarik süresi ufku için Std[arıza]
+    annual_expected_failures : Aşama 1'den, yıllık ufuk için E[talep]
+    lead_time_expected_failures : Aşama 1'den, tedarik süresi ufku için E[talep]
+    lead_time_failure_std : Aşama 1'den, tedarik süresi ufku için Std[talep]
     unit_cost : birim yedek parça maliyeti (TL)
     holding_cost_rate : yıllık elde tutma maliyeti oranı (örn. 0.20)
     order_cost : sipariş başına sabit maliyet (TL)
     service_level : istenen hizmet seviyesi (0-1), varsayılan 0.95
     current_stock : (opsiyonel) mevcut depo stok seviyesi, durum uyarısı için
+    lead_time_months : (opsiyonel) tedarik süresi ortalaması, ay
+    lead_time_std_months : tedarik süresi standart sapması, ay
+
+    Güvenlik stoku hesabı iki moddan birinde çalışır:
+
+    * ``lead_time_months`` verilmemişse veya ``lead_time_std_months`` sıfırsa
+      **eski davranış** korunur: SS = z · σ_L. Burada σ_L doğrudan talep
+      modelinden tedarik süresi ufku için gelir ve tedarik süresi sabit
+      varsayılır. Mevcut testler ve CSV akışı bu yolu kullanır.
+    * Tedarik süresi dağılımı verilmişse **birleşik formül** kullanılır:
+      SS = z · sqrt(L·σ_D² + D²·σ_L²). Bu, tedarikçi değişkenliğini de
+      hesaba katar.
     """
     if unit_cost <= 0:
         raise ValueError(f"'{hardware_type}': birim maliyet sıfırdan büyük olmalıdır.")
@@ -145,7 +220,25 @@ def compute_eoq_policy(
     z = z_from_service_level(service_level)
 
     q_star = economic_order_quantity(annual_expected_failures, order_cost, holding_cost)
-    safety_stock = max(0.0, z * lead_time_failure_std)
+
+    if lead_time_months and lead_time_std_months > 0:
+        # σ_L (tedarik süresi ufku için talep std'si) aylık talep std'sine
+        # çevrilir: σ_D = σ_L / sqrt(L), çünkü bağımsız dönemlerde varyans
+        # ufukla doğrusal büyür.
+        demand_std_per_month = lead_time_failure_std / math.sqrt(lead_time_months)
+        demand_rate_per_month = lead_time_expected_failures / lead_time_months
+
+        safety_stock, ss_demand, ss_lead = combined_safety_stock(
+            z=z,
+            lead_time_months=lead_time_months,
+            demand_std_per_month=demand_std_per_month,
+            demand_rate_per_month=demand_rate_per_month,
+            lead_time_std_months=lead_time_std_months,
+        )
+    else:
+        safety_stock = max(0.0, z * lead_time_failure_std)
+        ss_demand, ss_lead = safety_stock, 0.0
+
     reorder_point = lead_time_expected_failures + safety_stock
 
     if q_star > 0:
@@ -179,6 +272,11 @@ def compute_eoq_policy(
         current_stock=current_stock,
         stock_status=status,
         stock_gap=stock_gap,
+        # Basit görünüm: "ROP'a düşünce ROP+Q*'a kadar doldur".
+        min_level=reorder_point,
+        max_level=reorder_point + q_star,
+        safety_stock_from_demand=ss_demand,
+        safety_stock_from_lead_time=ss_lead,
     )
 
 

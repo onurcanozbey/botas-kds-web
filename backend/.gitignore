@@ -33,3 +33,9 @@ htmlcov/
 
 # Üretilen örnek veri (data_generator ile her an yeniden üretilebilir)
 data/generated_*.csv
+
+# SQLite veritabanı — `python -m app.db.seed --reset` ile yeniden kurulur,
+# sentetik veri içerdiği için depoda tutulmasına gerek yok.
+*.db
+*.db-journal
+*.sqlite3

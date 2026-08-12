@@ -19,6 +19,8 @@ BOTAŞ ekipman verisini YANSITMAZ.
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta
+
 import numpy as np
 import pandas as pd
 
@@ -160,3 +162,416 @@ def generate_sample_datasets(
     failure_history = generate_failure_history(n_samples_per_type=n_samples_per_type, seed=seed)
     fleet_inventory = generate_fleet_inventory(seed=seed + 1)
     return failure_history, fleet_inventory
+
+
+# ===========================================================================
+# ÇOK KATEGORİLİ GENİŞLEME
+# ===========================================================================
+#
+# Yukarıdaki HARDWARE_PROFILES, tek kategorili (IT donanımı) ilk sürümün
+# sözleşmesidir ve CSV yükleme akışıyla birlikte OLDUĞU GİBİ korunur.
+#
+# Aşağıdaki CATALOG, veritabanı destekli yeni sürümün kataloğudur: yedi
+# kategori, yerleşkeler ve kategoriye göre değişen talep modelleri. Eski
+# altı kalem burada da yer alır (aynı `code` değerleriyle), böylece iki
+# sözleşme birbiriyle tutarlıdır.
+
+from .enums import Category, CriticalityClass, DemandModelType  # noqa: E402
+
+#: Kurgusal yerleşkeler. Gerçek BOTAŞ tesislerini temsil ETMEZ.
+SITES: list[dict] = [
+    {"code": "MERKEZ", "name": "Merkez Ofis", "description": "İdari bina ve veri merkezi"},
+    {"code": "TERMINAL", "name": "Terminal Tesisi", "description": "Depolama ve sevkiyat terminali"},
+    {"code": "ISTASYON", "name": "Boru Hattı İstasyonu", "description": "Saha pompa istasyonu"},
+]
+
+_W = DemandModelType.WEIBULL_RELIABILITY.value
+_MA = DemandModelType.TIME_SERIES_MA.value
+_WMA = DemandModelType.TIME_SERIES_WMA.value
+
+_VITAL = CriticalityClass.VITAL.value
+_ESSENTIAL = CriticalityClass.ESSENTIAL.value
+_DESIRABLE = CriticalityClass.DESIRABLE.value
+
+#: Tam katalog. `weibull` alanı yalnızca arıza-tabanlı kalemlerde doludur;
+#: zaman serisi kalemlerinde `monthly_demand` (ortalama, değişim katsayısı)
+#: kullanılır.
+CATALOG: list[dict] = [
+    # --- IT Donanımı (arıza tabanlı talep) --------------------------------
+    {
+        "code": "Ag_Anahtari_Switch", "display_name": "Ağ Anahtarı (Switch)",
+        "category": Category.IT_DONANIM.value, "subcategory": "Ağ", "item": "Yönetilebilir switch",
+        "unit_cost": 45000, "holding_cost_rate": 0.18, "order_cost": 3500,
+        "lead_time_days": 30, "lead_time_std_days": 6,
+        "demand_model_type": _W, "criticality": _VITAL, "weibull": (2.3, 96),
+    },
+    {
+        "code": "Sunucu_HDD", "display_name": "Sunucu HDD",
+        "category": Category.IT_DONANIM.value, "subcategory": "Depolama", "item": "3.5\" SAS disk",
+        "unit_cost": 6500, "holding_cost_rate": 0.22, "order_cost": 1200,
+        "lead_time_days": 21, "lead_time_std_days": 5,
+        "demand_model_type": _W, "criticality": _ESSENTIAL, "weibull": (2.0, 42),
+    },
+    {
+        "code": "Sunucu_SSD", "display_name": "Sunucu SSD",
+        "category": Category.IT_DONANIM.value, "subcategory": "Depolama", "item": "2.5\" NVMe disk",
+        "unit_cost": 9500, "holding_cost_rate": 0.20, "order_cost": 1200,
+        "lead_time_days": 21, "lead_time_std_days": 5,
+        "demand_model_type": _W, "criticality": _ESSENTIAL, "weibull": (1.8, 60),
+    },
+    {
+        "code": "UPS_Batarya", "display_name": "UPS Bataryası",
+        "category": Category.IT_DONANIM.value, "subcategory": "Güç", "item": "12V akü",
+        "unit_cost": 4200, "holding_cost_rate": 0.25, "order_cost": 1000,
+        "lead_time_days": 25, "lead_time_std_days": 7,
+        "demand_model_type": _W, "criticality": _VITAL, "weibull": (2.6, 30),
+    },
+
+    # --- PC Parçaları (arıza tabanlı) -------------------------------------
+    {
+        "code": "RAM_Modulu", "display_name": "RAM Modülü",
+        "category": Category.PC_PARCALARI.value, "subcategory": "Bellek", "item": "16 GB DDR4",
+        "unit_cost": 2800, "holding_cost_rate": 0.15, "order_cost": 800,
+        "lead_time_days": 14, "lead_time_std_days": 3,
+        "demand_model_type": _W, "criticality": _DESIRABLE, "weibull": (1.3, 72),
+    },
+    {
+        "code": "Ofis_PC_PSU", "display_name": "Ofis PC – Güç Kaynağı",
+        "category": Category.PC_PARCALARI.value, "subcategory": "Güç", "item": "500W PSU",
+        "unit_cost": 1800, "holding_cost_rate": 0.15, "order_cost": 600,
+        "lead_time_days": 10, "lead_time_std_days": 3,
+        "demand_model_type": _W, "criticality": _ESSENTIAL, "weibull": (1.5, 54),
+    },
+    {
+        "code": "Dizustu_Batarya", "display_name": "Dizüstü Bataryası",
+        "category": Category.PC_PARCALARI.value, "subcategory": "Güç", "item": "Li-ion batarya",
+        "unit_cost": 2200, "holding_cost_rate": 0.18, "order_cost": 500,
+        "lead_time_days": 18, "lead_time_std_days": 5,
+        "demand_model_type": _W, "criticality": _DESIRABLE, "weibull": (2.1, 36),
+    },
+
+    # --- Elektronik (arıza tabanlı) ---------------------------------------
+    {
+        "code": "IP_Telefon", "display_name": "IP Telefon",
+        "category": Category.ELEKTRONIK.value, "subcategory": "İletişim", "item": "Masaüstü IP telefon",
+        "unit_cost": 3200, "holding_cost_rate": 0.15, "order_cost": 700,
+        "lead_time_days": 20, "lead_time_std_days": 6,
+        "demand_model_type": _W, "criticality": _ESSENTIAL, "weibull": (1.9, 84),
+    },
+    {
+        "code": "Kamera_CCTV", "display_name": "Güvenlik Kamerası",
+        "category": Category.ELEKTRONIK.value, "subcategory": "Güvenlik", "item": "IP CCTV kamera",
+        "unit_cost": 7800, "holding_cost_rate": 0.18, "order_cost": 1500,
+        "lead_time_days": 35, "lead_time_std_days": 10,
+        "demand_model_type": _W, "criticality": _VITAL, "weibull": (1.7, 78),
+    },
+    {
+        "code": "Projeksiyon_Lambasi", "display_name": "Projeksiyon Lambası",
+        "category": Category.ELEKTRONIK.value, "subcategory": "Sunum", "item": "Yedek lamba",
+        "unit_cost": 5400, "holding_cost_rate": 0.20, "order_cost": 900,
+        "lead_time_days": 28, "lead_time_std_days": 8,
+        "demand_model_type": _W, "criticality": _DESIRABLE, "weibull": (2.4, 26),
+    },
+
+    # --- Gıda (bozulabilir, zaman serisi talebi) --------------------------
+    {
+        "code": "Su_Damacana", "display_name": "Damacana Su (19 L)",
+        "category": Category.GIDA.value, "subcategory": "İçecek", "item": "19 L damacana",
+        "unit_cost": 85, "holding_cost_rate": 0.30, "order_cost": 250,
+        "lead_time_days": 3, "lead_time_std_days": 1, "shelf_life_days": 180,
+        "demand_model_type": _MA, "criticality": _ESSENTIAL, "monthly_demand": (420, 0.18),
+    },
+    {
+        "code": "Kuru_Gida_Paketi", "display_name": "Kuru Gıda Paketi",
+        "category": Category.GIDA.value, "subcategory": "Kuru gıda", "item": "Karma paket",
+        "unit_cost": 320, "holding_cost_rate": 0.28, "order_cost": 400,
+        "lead_time_days": 7, "lead_time_std_days": 2, "shelf_life_days": 365,
+        "demand_model_type": _MA, "criticality": _ESSENTIAL, "monthly_demand": (180, 0.15),
+    },
+    {
+        "code": "Taze_Sebze_Meyve", "display_name": "Taze Sebze-Meyve (kg)",
+        "category": Category.GIDA.value, "subcategory": "Taze ürün", "item": "Karma sebze-meyve",
+        "unit_cost": 45, "holding_cost_rate": 0.35, "order_cost": 300,
+        "lead_time_days": 2, "lead_time_std_days": 1, "shelf_life_days": 7,
+        "demand_model_type": _WMA, "criticality": _DESIRABLE, "monthly_demand": (950, 0.28),
+    },
+    {
+        "code": "Sut_Urunleri", "display_name": "Süt Ürünleri (kg)",
+        "category": Category.GIDA.value, "subcategory": "Soğuk zincir", "item": "Karma süt ürünü",
+        "unit_cost": 120, "holding_cost_rate": 0.35, "order_cost": 300,
+        "lead_time_days": 3, "lead_time_std_days": 1, "shelf_life_days": 14,
+        "demand_model_type": _WMA, "criticality": _DESIRABLE, "monthly_demand": (310, 0.22),
+    },
+
+    # --- Mobilya (yavaş devir, periyodik gözden geçirme) -------------------
+    {
+        "code": "Ofis_Sandalyesi", "display_name": "Ofis Sandalyesi",
+        "category": Category.MOBILYA.value, "subcategory": "Oturma", "item": "Ergonomik sandalye",
+        "unit_cost": 4800, "holding_cost_rate": 0.12, "order_cost": 2500,
+        "lead_time_days": 45, "lead_time_std_days": 12,
+        "demand_model_type": _MA, "criticality": _DESIRABLE, "monthly_demand": (14, 0.40),
+    },
+    {
+        "code": "Calisma_Masasi", "display_name": "Çalışma Masası",
+        "category": Category.MOBILYA.value, "subcategory": "Masa", "item": "160x80 masa",
+        "unit_cost": 7200, "holding_cost_rate": 0.10, "order_cost": 3000,
+        "lead_time_days": 60, "lead_time_std_days": 15,
+        "demand_model_type": _MA, "criticality": _DESIRABLE, "monthly_demand": (8, 0.45),
+    },
+    {
+        "code": "Dosya_Dolabi", "display_name": "Dosya Dolabı",
+        "category": Category.MOBILYA.value, "subcategory": "Depolama", "item": "Çelik dolap",
+        "unit_cost": 5600, "holding_cost_rate": 0.10, "order_cost": 2200,
+        "lead_time_days": 50, "lead_time_std_days": 14,
+        "demand_model_type": _MA, "criticality": _DESIRABLE, "monthly_demand": (6, 0.50),
+    },
+
+    # --- Kişisel Koruyucu Ekipman (düşük değer, yüksek kritiklik) ----------
+    {
+        "code": "Baret", "display_name": "Baret",
+        "category": Category.PPE.value, "subcategory": "Baş koruma", "item": "Endüstriyel baret",
+        "unit_cost": 380, "holding_cost_rate": 0.15, "order_cost": 350,
+        "lead_time_days": 12, "lead_time_std_days": 4,
+        "demand_model_type": _MA, "criticality": _VITAL, "monthly_demand": (46, 0.25),
+    },
+    {
+        "code": "Is_Guvenligi_Ayakkabisi", "display_name": "İş Güvenliği Ayakkabısı",
+        "category": Category.PPE.value, "subcategory": "Ayak koruma", "item": "Çelik burunlu bot",
+        "unit_cost": 1450, "holding_cost_rate": 0.15, "order_cost": 600,
+        "lead_time_days": 20, "lead_time_std_days": 6,
+        "demand_model_type": _MA, "criticality": _VITAL, "monthly_demand": (38, 0.22),
+    },
+    {
+        "code": "Gaz_Maskesi_Filtre", "display_name": "Gaz Maskesi Filtresi",
+        "category": Category.PPE.value, "subcategory": "Solunum", "item": "ABEK1 filtre",
+        "unit_cost": 890, "holding_cost_rate": 0.20, "order_cost": 500,
+        "lead_time_days": 25, "lead_time_std_days": 8, "shelf_life_days": 1095,
+        "demand_model_type": _MA, "criticality": _VITAL, "monthly_demand": (72, 0.30),
+    },
+    {
+        "code": "Yanmaz_Tulum", "display_name": "Yanmaz Tulum",
+        "category": Category.PPE.value, "subcategory": "Vücut koruma", "item": "Alev almaz tulum",
+        "unit_cost": 2100, "holding_cost_rate": 0.15, "order_cost": 700,
+        "lead_time_days": 30, "lead_time_std_days": 9,
+        "demand_model_type": _MA, "criticality": _VITAL, "monthly_demand": (22, 0.28),
+    },
+    {
+        "code": "Emniyet_Kemeri", "display_name": "Emniyet Kemeri",
+        "category": Category.PPE.value, "subcategory": "Yüksekte çalışma", "item": "Paraşüt tipi kemer",
+        "unit_cost": 1900, "holding_cost_rate": 0.15, "order_cost": 650,
+        "lead_time_days": 28, "lead_time_std_days": 8,
+        "demand_model_type": _MA, "criticality": _VITAL, "monthly_demand": (12, 0.35),
+    },
+
+    # --- İnşaat Malzemeleri (proje bazlı, düzensiz/patlamalı talep) --------
+    {
+        "code": "Celik_Boru_Segmani", "display_name": "Çelik Boru Segmanı",
+        "category": Category.INSAAT_MALZEMELERI.value, "subcategory": "Boru", "item": "DN300 segman",
+        "unit_cost": 12500, "holding_cost_rate": 0.08, "order_cost": 5000,
+        "lead_time_days": 75, "lead_time_std_days": 25,
+        "demand_model_type": _WMA, "criticality": _VITAL, "monthly_demand": (18, 0.85),
+    },
+    {
+        "code": "Vana_Aktuatoru", "display_name": "Vana Aktüatörü",
+        "category": Category.INSAAT_MALZEMELERI.value, "subcategory": "Armatür", "item": "Elektrikli aktüatör",
+        "unit_cost": 34000, "holding_cost_rate": 0.10, "order_cost": 6500,
+        "lead_time_days": 90, "lead_time_std_days": 30,
+        "demand_model_type": _WMA, "criticality": _VITAL, "monthly_demand": (4, 1.10),
+    },
+    {
+        "code": "Kaynak_Elektrodu", "display_name": "Kaynak Elektrodu (kg)",
+        "category": Category.INSAAT_MALZEMELERI.value, "subcategory": "Sarf", "item": "Bazik elektrot",
+        "unit_cost": 240, "holding_cost_rate": 0.12, "order_cost": 800,
+        "lead_time_days": 21, "lead_time_std_days": 7,
+        "demand_model_type": _WMA, "criticality": _ESSENTIAL, "monthly_demand": (260, 0.70),
+    },
+    {
+        "code": "Izolasyon_Malzemesi", "display_name": "İzolasyon Malzemesi (m²)",
+        "category": Category.INSAAT_MALZEMELERI.value, "subcategory": "Sarf", "item": "Termal izolasyon",
+        "unit_cost": 180, "holding_cost_rate": 0.14, "order_cost": 900,
+        "lead_time_days": 30, "lead_time_std_days": 10,
+        "demand_model_type": _WMA, "criticality": _ESSENTIAL, "monthly_demand": (340, 0.75),
+    },
+]
+
+#: Kategori bazlı varsayılan parametreler ve gözden geçirme rejimi.
+#: `review_policy` ve Newsvendor maliyetleri politika motorunu yönlendirir.
+CATEGORY_DEFAULTS: dict[str, dict] = {
+    Category.IT_DONANIM.value: {
+        "service_level": 0.95, "review_policy": "CONTINUOUS", "review_period_days": None,
+    },
+    Category.PC_PARCALARI.value: {
+        "service_level": 0.93, "review_policy": "CONTINUOUS", "review_period_days": None,
+    },
+    Category.ELEKTRONIK.value: {
+        "service_level": 0.94, "review_policy": "CONTINUOUS", "review_period_days": None,
+    },
+    Category.GIDA.value: {
+        # Bozulabilir: sık ve küçük sipariş. Bu, literal bir JIT iddiası değil;
+        # raf ömrü kısıtının doğal sonucu olarak stok devir hızını yüksek
+        # tutma tercihidir (bkz. newsvendor.py).
+        "service_level": 0.90, "review_policy": "PERIODIC", "review_period_days": 7,
+        "underage_cost_multiplier": 1.6, "overage_cost_multiplier": 0.9,
+    },
+    Category.MOBILYA.value: {
+        "service_level": 0.85, "review_policy": "PERIODIC", "review_period_days": 90,
+    },
+    Category.PPE.value: {
+        # Vital sınıf: stoksuz kalma iş durdurur, hedef servis seviyesi yüksek.
+        "service_level": 0.99, "review_policy": "CONTINUOUS", "review_period_days": None,
+    },
+    Category.INSAAT_MALZEMELERI.value: {
+        "service_level": 0.92, "review_policy": "PERIODIC", "review_period_days": 30,
+    },
+}
+
+
+def generate_catalog() -> list[dict]:
+    """Katalog tanımının kopyasını döndürür (çağıran tarafın değiştirmesine
+    karşı korumak için sığ kopya)."""
+    return [dict(entry) for entry in CATALOG]
+
+
+def generate_sites() -> list[dict]:
+    return [dict(site) for site in SITES]
+
+
+def _site_scale(site_code: str) -> float:
+    """Yerleşkelerin büyüklük çarpanı — merkez ofis en büyük filoya sahiptir."""
+    return {"MERKEZ": 1.0, "TERMINAL": 0.6, "ISTASYON": 0.35}.get(site_code, 0.5)
+
+
+def generate_multi_site_fleet(seed: int = 7) -> list[dict]:
+    """Arıza tabanlı kalemler için yerleşke bazlı yaş kohortları üretir.
+
+    Yalnızca `WEIBULL_RELIABILITY` talep modeli kullanan kalemlerin kurulu
+    tabanı vardır; gıda veya PPE gibi tüketim kalemlerinin "sahada yaşlanan
+    cihazı" yoktur.
+    """
+    rng = np.random.default_rng(seed)
+    rows: list[dict] = []
+
+    for site in SITES:
+        scale = _site_scale(site["code"])
+        for entry in CATALOG:
+            if entry["demand_model_type"] != _W:
+                continue
+
+            total_units = max(6, int(rng.integers(80, 220) * scale))
+            ages: list[float] = []
+            for center, weight in PURCHASE_WAVES:
+                n_wave = max(1, int(round(total_units * weight)))
+                wave_ages = rng.normal(loc=center, scale=max(2.0, center * 0.15), size=n_wave)
+                ages.extend(np.clip(wave_ages, 0, None).tolist())
+
+            age_counts = pd.Series(np.round(ages).astype(int)).value_counts().sort_index()
+            for age, qty in age_counts.items():
+                rows.append(
+                    {
+                        "site_code": site["code"],
+                        "code": entry["code"],
+                        "device_age_months": int(age),
+                        "quantity": int(qty),
+                    }
+                )
+    return rows
+
+
+def generate_multi_site_inventory(seed: int = 11) -> list[dict]:
+    """Her yerleşke × kalem için depo yedek stok seviyesi üretir.
+
+    Stok seviyeleri, bir kısmının yeniden sipariş noktasının altında kalması
+    için bilinçli olarak geniş bir aralıktan çekilir; aksi halde sipariş
+    iş akışını gösterecek örnek oluşmaz.
+    """
+    rng = np.random.default_rng(seed)
+    rows: list[dict] = []
+
+    for site in SITES:
+        scale = _site_scale(site["code"])
+        for entry in CATALOG:
+            if entry["demand_model_type"] == _W:
+                base = rng.integers(2, 16)
+            else:
+                monthly, _ = entry["monthly_demand"]
+                # Yaklaşık yarım ile iki aylık tüketim arasında bir stok.
+                base = rng.uniform(monthly * 0.5, monthly * 2.0)
+
+            rows.append(
+                {
+                    "site_code": site["code"],
+                    "code": entry["code"],
+                    "quantity_on_hand": round(float(base) * scale, 1),
+                }
+            )
+    return rows
+
+
+def generate_demand_observations(months: int = 24, seed: int = 13) -> list[dict]:
+    """Zaman serisi kalemleri için aylık geçmiş tüketim kayıtları üretir.
+
+    İnşaat malzemeleri için talep bilinçli olarak "patlamalı" (lumpy)
+    üretilir: ayların çoğunda sıfıra yakın, proje aylarında yüksek. Bu,
+    MRP-lite motorunun neden gerekli olduğunu gösteren desendir.
+    """
+    rng = np.random.default_rng(seed)
+    rows: list[dict] = []
+    today = datetime(2026, 8, 1)
+
+    for site in SITES:
+        scale = _site_scale(site["code"])
+        for entry in CATALOG:
+            if entry["demand_model_type"] == _W:
+                continue
+
+            mean, cv = entry["monthly_demand"]
+            mean *= scale
+            lumpy = entry["category"] == Category.INSAAT_MALZEMELERI.value
+
+            for index in range(months):
+                period = today - relativedelta_months(months - index)
+                if lumpy:
+                    # Ayların ~%30'unda proje var, kalanında talep çok düşük.
+                    active = rng.random() < 0.3
+                    value = rng.normal(mean * 2.6, mean * cv) if active else rng.normal(mean * 0.1, mean * 0.05)
+                else:
+                    value = rng.normal(mean, mean * cv)
+
+                rows.append(
+                    {
+                        "site_code": site["code"],
+                        "code": entry["code"],
+                        "period_start": period,
+                        "quantity_consumed": round(max(0.0, float(value)), 1),
+                    }
+                )
+    return rows
+
+
+def relativedelta_months(n: int) -> timedelta:
+    """`n` ayı yaklaşık gün farkına çevirir.
+
+    dateutil bağımlılığı eklememek için 30,44 günlük ortalama ay kullanılır;
+    sentetik veride ay başlangıçlarının birkaç gün kayması analiz açısından
+    önemsizdir (kayıtlar aylık kova olarak okunur).
+    """
+    return timedelta(days=round(n * 30.44))
+
+
+def generate_failure_history_for_catalog(
+    n_samples_per_type: int = 250, seed: int = 42
+) -> list[dict]:
+    """Arıza tabanlı katalog kalemleri için time-to-failure örneklemi."""
+    rng = np.random.default_rng(seed)
+    rows: list[dict] = []
+
+    for entry in CATALOG:
+        if entry["demand_model_type"] != _W:
+            continue
+        shape, scale = entry["weibull"]
+        samples = rng.weibull(shape, size=n_samples_per_type) * scale
+        rows.extend(
+            {"code": entry["code"], "time_to_failure_months": round(float(s), 2)}
+            for s in samples
+        )
+    return rows
