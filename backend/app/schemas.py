@@ -277,18 +277,95 @@ class ErrorResponse(BaseModel):
 # Kimlik
 # ---------------------------------------------------------------------------
 
+RoleLiteral = Literal["SUPER_ADMIN", "SITE_ADMIN", "USER", "VIEWER"]
+UserStatusLiteral = Literal["PENDING", "ACTIVE", "REJECTED", "SUSPENDED"]
+
+
 class UserProfile(BaseModel):
+    """Oturumdaki kullanıcının kimliği ve kapsamı.
+
+    `site_id` doluysa kullanıcı yalnızca o yerleşkede işlem yapabilir;
+    arayüz yerleşke seçicisini buna göre kilitler. Kilit görsel bir
+    kolaylıktır — asıl kısıt API tarafında uygulanır.
+    """
+
+    id: int
     username: str
     full_name: str
-    role: Literal["ADMIN", "VIEWER"]
+    email: str | None = None
+    title: str | None = None
+    role: RoleLiteral
     role_label: str
+    status: UserStatusLiteral
+    site_id: int | None = None
+    site_code: str | None = None
+    site_name: str | None = None
+    #: Yönetim işlemi yapabilir mi (talep karşılama, sipariş yürütme).
     is_admin: bool
+    #: Tüm yerleşkeleri görebilir mi.
+    is_super_admin: bool
+    #: Yalnızca kendi yerleşkesiyle sınırlı mı.
+    is_site_scoped: bool
 
 
 class TokenResponse(BaseModel):
     access_token: str
     token_type: Literal["bearer"]
     user: UserProfile
+
+
+class RegisterRequest(BaseModel):
+    """Kendi kaydını oluşturma isteği.
+
+    Rol talebi yalnızca `USER` veya `SITE_ADMIN` olabilir; kimse kendini
+    sistem yöneticisi olarak kaydedemez.
+    """
+
+    username: str = Field(..., min_length=3, max_length=64, pattern=r"^[a-zA-Z0-9._-]+$")
+    full_name: str = Field(..., min_length=3, max_length=120)
+    email: str = Field(..., min_length=5, max_length=160)
+    password: str = Field(..., min_length=6, max_length=72)
+    site_id: int = Field(..., gt=0, description="Bağlı olunan yerleşke (zorunlu)")
+    requested_role: Literal["USER", "SITE_ADMIN"] = "USER"
+    title: str | None = Field(None, max_length=120)
+    phone: str | None = Field(None, max_length=32)
+
+
+class RegisterResponse(BaseModel):
+    username: str
+    full_name: str
+    site_name: str
+    requested_role: str
+    status: UserStatusLiteral
+    message: str
+
+
+class PendingUserOut(BaseModel):
+    """Onay bekleyen kayıt — yönetici listesinde gösterilir."""
+
+    id: int
+    username: str
+    full_name: str
+    email: str | None
+    title: str | None
+    phone: str | None
+    role: RoleLiteral
+    role_label: str
+    status: UserStatusLiteral
+    status_label: str
+    site_id: int | None
+    site_name: str | None
+    created_at: datetime
+    reviewed_by: str | None
+    reviewed_at: datetime | None
+    review_note: str | None
+
+
+class UserReviewRequest(BaseModel):
+    approve: bool
+    note: str | None = Field(None, max_length=255)
+    #: Onaylarken rol değiştirilebilir (ör. yönetici talebi kullanıcıya çevrilir).
+    override_role: Literal["USER", "SITE_ADMIN"] | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -299,8 +376,18 @@ class SiteOut(BaseModel):
     id: int
     code: str
     name: str
+    site_type: str
+    site_type_label: str
+    parent_id: int | None
+    parent_name: str | None
+    city: str | None
+    district: str | None
+    #: "Ceyhan / Adana" biçiminde konum etiketi.
+    location: str
     description: str | None
     is_active: bool
+    #: Hiyerarşideki derinlik (0 = üst birim). Arayüz girintileme için kullanır.
+    depth: int = 0
 
 
 class CategoryInfo(BaseModel):

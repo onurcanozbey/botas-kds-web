@@ -176,14 +176,163 @@ def generate_sample_datasets(
 # altı kalem burada da yer alır (aynı `code` değerleriyle), böylece iki
 # sözleşme birbiriyle tutarlıdır.
 
-from .enums import Category, CriticalityClass, DemandModelType  # noqa: E402
+from .enums import Category, CriticalityClass, DemandModelType, SiteType  # noqa: E402
 
-#: Kurgusal yerleşkeler. Gerçek BOTAŞ tesislerini temsil ETMEZ.
+#: BOTAŞ organizasyon yapısı (kamuya açık birim listesi).
+#:
+#: ÖNEMLİ: Birim adları ve konumları gerçektir; bu birimlere ait STOK, ARIZA
+#: ve TÜKETİM verilerinin tamamı sentetiktir ve gerçek envanteri YANSITMAZ.
+#: `parent` alanı hiyerarşiyi kurar (Dörtyol Terminali, Petrol İşletmeleri
+#: Bölge Müdürlüğü'ne bağlıdır).
 SITES: list[dict] = [
-    {"code": "MERKEZ", "name": "Merkez Ofis", "description": "İdari bina ve veri merkezi"},
-    {"code": "TERMINAL", "name": "Terminal Tesisi", "description": "Depolama ve sevkiyat terminali"},
-    {"code": "ISTASYON", "name": "Boru Hattı İstasyonu", "description": "Saha pompa istasyonu"},
+    # --- Genel Müdürlük ve merkez birimler ---------------------------------
+    {
+        "code": "GM", "name": "BOTAŞ Genel Müdürlüğü",
+        "site_type": SiteType.GENEL_MUDURLUK.value,
+        "city": "Ankara", "district": "Bilkent", "parent": None,
+        "description": "Genel Müdürlük ve merkez idari birimler",
+    },
+    {
+        "code": "DGIPI", "name": "Doğal Gaz İletim ve Piyasa İşlemleri Daire Başkanlığı",
+        "site_type": SiteType.DAIRE_BASKANLIGI.value,
+        "city": "Ankara", "district": "Yapracık", "parent": "GM",
+        "description": "İletim şebekesi ve piyasa işlemleri",
+    },
+
+    # --- Petrol işletmeleri -------------------------------------------------
+    {
+        "code": "PIBM", "name": "Petrol İşletmeleri Bölge Müdürlüğü",
+        "site_type": SiteType.BOLGE_MUDURLUGU.value,
+        "city": "Adana", "district": "Ceyhan", "parent": None,
+        "description": "Ham petrol boru hatları ve terminal işletmeciliği",
+    },
+    {
+        "code": "DORTYOL", "name": "Dörtyol Terminali",
+        "site_type": SiteType.TERMINAL.value,
+        "city": "Hatay", "district": "Dörtyol", "parent": "PIBM",
+        "description": "Ham petrol depolama ve yükleme terminali",
+    },
+
+    # --- LNG ----------------------------------------------------------------
+    {
+        "code": "LNG", "name": "LNG İşletme Müdürlüğü",
+        "site_type": SiteType.ISLETME_MUDURLUGU.value,
+        "city": "Tekirdağ", "district": "Marmaraereğlisi", "parent": None,
+        "description": "Sıvılaştırılmış doğal gaz terminali",
+    },
+
+    # --- Doğal gaz iletim bölge müdürlükleri --------------------------------
+    {
+        "code": "DGI1", "name": "Doğal Gaz İletim I. Bölge Müdürlüğü",
+        "site_type": SiteType.BOLGE_MUDURLUGU.value,
+        "city": "Ankara", "district": "Yapracık", "parent": None,
+    },
+    {
+        "code": "DGI2", "name": "Doğal Gaz İletim II. Bölge Müdürlüğü",
+        "site_type": SiteType.BOLGE_MUDURLUGU.value,
+        "city": "İstanbul", "district": "Pendik", "parent": None,
+    },
+    {
+        "code": "DGI3", "name": "Doğal Gaz İletim III. Bölge Müdürlüğü",
+        "site_type": SiteType.BOLGE_MUDURLUGU.value,
+        "city": "Kayseri", "district": "Kocasinan", "parent": None,
+    },
+    {
+        "code": "DGI4", "name": "Doğal Gaz İletim IV. Bölge Müdürlüğü",
+        "site_type": SiteType.BOLGE_MUDURLUGU.value,
+        "city": "Erzurum", "district": None, "parent": None,
+    },
+
+    # --- İşletme müdürlükleri ------------------------------------------------
+    {
+        "code": "TUZGOLU", "name": "Tuz Gölü İşletme Müdürlüğü",
+        "site_type": SiteType.ISLETME_MUDURLUGU.value,
+        "city": "Aksaray", "district": "Sultanhanı", "parent": None,
+        "description": "Yeraltı doğal gaz depolama tesisi",
+    },
+    {
+        "code": "SILIVRI", "name": "Silivri İşletme Müdürlüğü",
+        "site_type": SiteType.ISLETME_MUDURLUGU.value,
+        "city": "İstanbul", "district": "Silivri", "parent": None,
+        "description": "Yeraltı doğal gaz depolama tesisi",
+    },
+    {
+        "code": "TRAKYA", "name": "Trakya İşletme Müdürlüğü",
+        "site_type": SiteType.ISLETME_MUDURLUGU.value,
+        "city": "Kırklareli", "district": None, "parent": None,
+    },
+    {
+        "code": "EGE", "name": "Ege İşletme Müdürlüğü",
+        "site_type": SiteType.ISLETME_MUDURLUGU.value,
+        "city": "İzmir", "district": "Kemalpaşa", "parent": None,
+    },
+    {
+        "code": "GMARMARA", "name": "Güney Marmara İşletme Müdürlüğü",
+        "site_type": SiteType.ISLETME_MUDURLUGU.value,
+        "city": "Bursa", "district": "Osmangazi", "parent": None,
+    },
+    {
+        "code": "AKDENIZ", "name": "Akdeniz İşletme Müdürlüğü",
+        "site_type": SiteType.ISLETME_MUDURLUGU.value,
+        "city": "Kahramanmaraş", "district": None, "parent": None,
+    },
+    {
+        "code": "ORTAANADOLU", "name": "Orta Anadolu İşletme Müdürlüğü",
+        "site_type": SiteType.ISLETME_MUDURLUGU.value,
+        "city": "Konya", "district": "Karatay", "parent": None,
+    },
+    {
+        "code": "KARADENIZ", "name": "Karadeniz İşletme Müdürlüğü",
+        "site_type": SiteType.ISLETME_MUDURLUGU.value,
+        "city": "Samsun", "district": "Çarşamba", "parent": None,
+    },
+    {
+        "code": "GDANADOLU", "name": "Güneydoğu Anadolu İşletme Müdürlüğü",
+        "site_type": SiteType.ISLETME_MUDURLUGU.value,
+        "city": "Diyarbakır", "district": "Bağlar", "parent": None,
+    },
 ]
+
+#: Birim türüne göre hangi malzeme kategorilerinin bulundurulduğu.
+#:
+#: Her yerleşkede her kalem bulunmaz: bir genel müdürlükte kaynak elektrodu,
+#: bir boru hattı terminalinde ofis mobilyası aranmaz. Bu eşleme hem
+#: gerçekçilik sağlar hem de analiz matrisini (yerleşke × kalem) makul
+#: boyutta tutar — 18 birim × 26 kalem yerine yaklaşık üçte biri.
+SITE_TYPE_CATEGORIES: dict[str, list[str]] = {
+    SiteType.GENEL_MUDURLUK.value: [
+        Category.IT_DONANIM.value, Category.PC_PARCALARI.value,
+        Category.ELEKTRONIK.value, Category.MOBILYA.value, Category.GIDA.value,
+    ],
+    SiteType.DAIRE_BASKANLIGI.value: [
+        Category.IT_DONANIM.value, Category.PC_PARCALARI.value,
+        Category.ELEKTRONIK.value, Category.MOBILYA.value,
+    ],
+    SiteType.BOLGE_MUDURLUGU.value: [
+        Category.IT_DONANIM.value, Category.PC_PARCALARI.value,
+        Category.ELEKTRONIK.value, Category.PPE.value,
+        Category.INSAAT_MALZEMELERI.value, Category.GIDA.value,
+    ],
+    SiteType.ISLETME_MUDURLUGU.value: [
+        Category.IT_DONANIM.value, Category.ELEKTRONIK.value,
+        Category.PPE.value, Category.INSAAT_MALZEMELERI.value, Category.GIDA.value,
+    ],
+    SiteType.TERMINAL.value: [
+        Category.PPE.value, Category.INSAAT_MALZEMELERI.value,
+        Category.ELEKTRONIK.value, Category.GIDA.value,
+    ],
+}
+
+
+def categories_for_site(site_type: str) -> list[str]:
+    """Bu birim türünde bulundurulan malzeme kategorileri."""
+    return SITE_TYPE_CATEGORIES.get(
+        site_type, SITE_TYPE_CATEGORIES[SiteType.ISLETME_MUDURLUGU.value]
+    )
+
+
+def site_stocks_item(site_type: str, category: str) -> bool:
+    return category in categories_for_site(site_type)
 
 _W = DemandModelType.WEIBULL_RELIABILITY.value
 _MA = DemandModelType.TIME_SERIES_MA.value
@@ -436,9 +585,19 @@ def generate_sites() -> list[dict]:
     return [dict(site) for site in SITES]
 
 
-def _site_scale(site_code: str) -> float:
-    """Yerleşkelerin büyüklük çarpanı — merkez ofis en büyük filoya sahiptir."""
-    return {"MERKEZ": 1.0, "TERMINAL": 0.6, "ISTASYON": 0.35}.get(site_code, 0.5)
+#: Birim türüne göre büyüklük çarpanı. Genel Müdürlük en büyük IT filosuna,
+#: terminaller daha küçük ama saha ağırlıklı bir envantere sahiptir.
+SITE_TYPE_SCALE: dict[str, float] = {
+    SiteType.GENEL_MUDURLUK.value: 1.00,
+    SiteType.DAIRE_BASKANLIGI.value: 0.55,
+    SiteType.BOLGE_MUDURLUGU.value: 0.70,
+    SiteType.ISLETME_MUDURLUGU.value: 0.45,
+    SiteType.TERMINAL.value: 0.35,
+}
+
+
+def _site_scale(site: dict) -> float:
+    return SITE_TYPE_SCALE.get(site.get("site_type", ""), 0.5)
 
 
 def generate_multi_site_fleet(seed: int = 7) -> list[dict]:
@@ -452,9 +611,10 @@ def generate_multi_site_fleet(seed: int = 7) -> list[dict]:
     rows: list[dict] = []
 
     for site in SITES:
-        scale = _site_scale(site["code"])
+        scale = _site_scale(site)
+        allowed = categories_for_site(site["site_type"])
         for entry in CATALOG:
-            if entry["demand_model_type"] != _W:
+            if entry["demand_model_type"] != _W or entry["category"] not in allowed:
                 continue
 
             total_units = max(6, int(rng.integers(80, 220) * scale))
@@ -488,14 +648,20 @@ def generate_multi_site_inventory(seed: int = 11) -> list[dict]:
     rows: list[dict] = []
 
     for site in SITES:
-        scale = _site_scale(site["code"])
+        scale = _site_scale(site)
+        allowed = categories_for_site(site["site_type"])
         for entry in CATALOG:
+            if entry["category"] not in allowed:
+                continue
+            # Stok seviyeleri, kalemlerin yaklaşık beşte birinin yeniden
+            # sipariş noktasının altında kalacağı şekilde ayarlandı: sipariş
+            # iş akışını gösterecek kadar tetikleme olsun, ama panel "her şey
+            # kırmızı" görünüp uyarıların anlamını yitirmesin.
             if entry["demand_model_type"] == _W:
-                base = rng.integers(2, 16)
+                base = rng.integers(4, 24)
             else:
                 monthly, _ = entry["monthly_demand"]
-                # Yaklaşık yarım ile iki aylık tüketim arasında bir stok.
-                base = rng.uniform(monthly * 0.5, monthly * 2.0)
+                base = rng.uniform(monthly * 1.1, monthly * 3.6)
 
             rows.append(
                 {
@@ -519,9 +685,10 @@ def generate_demand_observations(months: int = 24, seed: int = 13) -> list[dict]
     today = datetime(2026, 8, 1)
 
     for site in SITES:
-        scale = _site_scale(site["code"])
+        scale = _site_scale(site)
+        allowed = categories_for_site(site["site_type"])
         for entry in CATALOG:
-            if entry["demand_model_type"] == _W:
+            if entry["demand_model_type"] == _W or entry["category"] not in allowed:
                 continue
 
             mean, cv = entry["monthly_demand"]
@@ -610,8 +777,12 @@ def generate_stockout_events(
     rows: list[dict] = []
 
     for _ in range(n_events):
-        entry = CATALOG[int(rng.integers(0, len(CATALOG)))]
         site = SITES[int(rng.integers(0, len(SITES)))]
+        # Olay, yalnızca o birimde gerçekten bulunan bir kalemde olabilir.
+        stocked = [c for c in CATALOG if c["category"] in categories_for_site(site["site_type"])]
+        if not stocked:
+            continue
+        entry = stocked[int(rng.integers(0, len(stocked)))]
 
         event_type = str(rng.choice(types, p=type_p))
         if event_type == "EXPIRY" and entry["code"] not in perishable:

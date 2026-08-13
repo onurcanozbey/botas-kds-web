@@ -101,9 +101,9 @@ def test_login_returns_token_and_profile(api):
 
     body = response.json()
     assert body["token_type"] == "bearer"
-    assert body["user"]["role"] == "ADMIN"
+    assert body["user"]["role"] == "SUPER_ADMIN"
     assert body["user"]["is_admin"] is True
-    assert body["user"]["role_label"] == "Yönetici"
+    assert body["user"]["role_label"] == "Sistem Yöneticisi"
 
 
 def test_login_rejects_wrong_password(api):
@@ -312,9 +312,11 @@ def test_catalog_analysis_covers_all_sites(api, viewer_headers):
     assert response.status_code == 200
 
     body = response.json()
-    assert body["kpi"]["site_count"] == 3
+    # Her yerleşkede her kalem taşınmadığı için kombinasyon sayısı
+    # kartezyen çarpımdan azdır.
+    assert body["kpi"]["site_count"] == 18
     assert body["kpi"]["category_count"] == 7
-    assert len(body["decisions"]) == 3 * 26
+    assert 0 < len(body["decisions"]) < 18 * 26
     assert set(body["abc_distribution"]) == {"A", "B", "C"}
 
 
@@ -358,7 +360,7 @@ def test_overview_aggregates_all_sites(api, viewer_headers):
     client, _ = api
     body = client.get("/api/analysis/overview", headers=viewer_headers).json()
 
-    assert len(body["sites"]) == 3
+    assert len(body["sites"]) == 18
     assert body["kpi"]["total_stock_value_try"] > 0
     assert sum(s["item_count"] for s in body["sites"]) == body["kpi"]["item_count"]
 

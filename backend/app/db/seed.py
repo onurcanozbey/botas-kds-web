@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..core import data_generator as gen
-from ..core.enums import UserRole
+from ..core.enums import UserRole, UserStatus
 from ..security import hash_password
 from .base import SessionLocal, create_all, drop_all
 from .models import (
@@ -39,30 +39,142 @@ from .models import (
 )
 
 
-def _seed_users(session: Session) -> None:
-    """İki demo hesap: bir yönetici, bir görüntüleyici."""
-    accounts = [
-        ("admin", "Sistem Yöneticisi", settings.seed_admin_password, UserRole.ADMIN),
-        ("izleyici", "Görüntüleyici Kullanıcı", settings.seed_viewer_password, UserRole.VIEWER),
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _seed_users(session: Session, sites: dict[str, Site]) -> None:
+    """Demo hesapları.
+
+    Dört rolün her birinden en az bir örnek üretilir ki sistemin yetki
+    kapsamı denenebilsin. Ayrıca onay akışını göstermek için bekleyen
+    (PENDING) iki kayıt bırakılır.
+
+    Şifreler ortam değişkeninden okunur; gerçek dağıtımda mutlaka
+    değiştirilmelidir.
+    """
+    admin_password = hash_password(settings.seed_admin_password)
+    user_password = hash_password(settings.seed_user_password)
+
+    accounts: list[dict] = [
+        # Sistem yöneticisi — Genel Müdürlük, tüm yerleşkeleri görür.
+        {
+            "username": "admin", "full_name": "Sistem Yöneticisi",
+            "title": "Bilgi Teknolojileri Uzmanı",
+            "email": "admin@ornek.botas.gov.tr",
+            "role": UserRole.SUPER_ADMIN, "site": "GM",
+            "password": admin_password, "status": UserStatus.ACTIVE,
+        },
+        {
+            "username": "izleyici", "full_name": "Görüntüleyici Kullanıcı",
+            "email": "izleyici@ornek.botas.gov.tr",
+            "role": UserRole.VIEWER, "site": None,
+            "password": hash_password(settings.seed_viewer_password),
+            "status": UserStatus.ACTIVE,
+        },
+        # Yerleşke yöneticileri — yalnızca kendi birimlerini yönetirler.
+        {
+            "username": "ceyhan.admin", "full_name": "Ceyhan Yerleşke Yöneticisi",
+            "title": "Malzeme Sorumlusu",
+            "email": "ceyhan.admin@ornek.botas.gov.tr",
+            "role": UserRole.SITE_ADMIN, "site": "PIBM",
+            "password": admin_password, "status": UserStatus.ACTIVE,
+        },
+        {
+            "username": "lng.admin", "full_name": "LNG Yerleşke Yöneticisi",
+            "title": "İşletme Şefi",
+            "email": "lng.admin@ornek.botas.gov.tr",
+            "role": UserRole.SITE_ADMIN, "site": "LNG",
+            "password": admin_password, "status": UserStatus.ACTIVE,
+        },
+        {
+            "username": "dortyol.admin", "full_name": "Dörtyol Terminali Yöneticisi",
+            "email": "dortyol.admin@ornek.botas.gov.tr",
+            "role": UserRole.SITE_ADMIN, "site": "DORTYOL",
+            "password": admin_password, "status": UserStatus.ACTIVE,
+        },
+        # Saha kullanıcıları — yalnızca talep açarlar.
+        {
+            "username": "ceyhan.kullanici", "full_name": "Ceyhan Saha Kullanıcısı",
+            "title": "Bakım Teknisyeni",
+            "email": "ceyhan.kullanici@ornek.botas.gov.tr",
+            "role": UserRole.USER, "site": "PIBM",
+            "password": user_password, "status": UserStatus.ACTIVE,
+        },
+        {
+            "username": "dortyol.kullanici", "full_name": "Dörtyol Saha Kullanıcısı",
+            "email": "dortyol.kullanici@ornek.botas.gov.tr",
+            "role": UserRole.USER, "site": "DORTYOL",
+            "password": user_password, "status": UserStatus.ACTIVE,
+        },
+        {
+            "username": "lng.kullanici", "full_name": "LNG Saha Kullanıcısı",
+            "email": "lng.kullanici@ornek.botas.gov.tr",
+            "role": UserRole.USER, "site": "LNG",
+            "password": user_password, "status": UserStatus.ACTIVE,
+        },
+        # Onay bekleyen kayıtlar — kayıt/onay akışını göstermek için.
+        {
+            "username": "ege.kullanici", "full_name": "Ege Saha Kullanıcısı",
+            "email": "ege.kullanici@ornek.botas.gov.tr",
+            "role": UserRole.USER, "site": "EGE",
+            "password": user_password, "status": UserStatus.PENDING,
+        },
+        {
+            "username": "trakya.admin", "full_name": "Trakya Yerleşke Yöneticisi Adayı",
+            "email": "trakya.admin@ornek.botas.gov.tr",
+            "role": UserRole.SITE_ADMIN, "site": "TRAKYA",
+            "password": admin_password, "status": UserStatus.PENDING,
+        },
     ]
-    for username, full_name, password, role in accounts:
+
+    for entry in accounts:
+        site_code = entry["site"]
         session.add(
             User(
-                username=username,
-                full_name=full_name,
-                password_hash=hash_password(password),
-                role=role.value,
+                username=entry["username"],
+                email=entry["email"],
+                full_name=entry["full_name"],
+                title=entry.get("title"),
+                password_hash=entry["password"],
+                role=entry["role"].value,
+                site_id=sites[site_code].id if site_code else None,
+                status=entry["status"].value,
+                reviewed_by="sistem" if entry["status"] is UserStatus.ACTIVE else None,
+                reviewed_at=_utcnow() if entry["status"] is UserStatus.ACTIVE else None,
             )
         )
 
 
 def _seed_sites(session: Session) -> dict[str, Site]:
+    """Organizasyon birimlerini iki geçişte kurar.
+
+    Önce tüm birimler eklenir, sonra üst birim bağları kurulur; tek geçişte
+    yapılsaydı henüz eklenmemiş bir üst birime referans verilebilirdi
+    (ör. Dörtyol Terminali, Petrol İşletmeleri BM'den önce gelseydi).
+    """
+    entries = gen.generate_sites()
     sites: dict[str, Site] = {}
-    for entry in gen.generate_sites():
-        site = Site(code=entry["code"], name=entry["name"], description=entry["description"])
+
+    for entry in entries:
+        site = Site(
+            code=entry["code"],
+            name=entry["name"],
+            site_type=entry["site_type"],
+            city=entry.get("city"),
+            district=entry.get("district"),
+            description=entry.get("description"),
+        )
         session.add(site)
         sites[entry["code"]] = site
     session.flush()
+
+    for entry in entries:
+        parent_code = entry.get("parent")
+        if parent_code:
+            sites[entry["code"]].parent_id = sites[parent_code].id
+    session.flush()
+
     return sites
 
 
@@ -210,8 +322,8 @@ def seed_database(session: Session, *, force: bool = False) -> dict[str, int]:
     if is_seeded(session) and not force:
         return {"skipped": 1}
 
-    _seed_users(session)
     sites = _seed_sites(session)
+    _seed_users(session, sites)
     items = _seed_catalog(session)
     _seed_parameters(session)
     _seed_fleet_and_inventory(session, sites, items)

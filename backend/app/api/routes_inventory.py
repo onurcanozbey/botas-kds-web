@@ -38,7 +38,7 @@ from ..schemas import (
     StockoutEventCreate,
     StockoutEventOut,
 )
-from .deps import AdminUser, CurrentUser, DbSession
+from .deps import AdminUser, CurrentUser, DbSession, ScopedSiteId, SuperAdminUser, assert_site_access
 
 router = APIRouter(prefix="/api", tags=["envanter"])
 
@@ -51,7 +51,7 @@ router = APIRouter(prefix="/api", tags=["envanter"])
 async def list_inventory(
     session: DbSession,
     _user: CurrentUser,
-    site_id: int | None = Query(None),
+    site_id: ScopedSiteId = None,
 ) -> list[InventoryRow]:
     rows = inventory_repo.list_inventory(session, site_id=site_id)
     return [
@@ -89,7 +89,7 @@ def _to_decision_out(decision) -> dict:
 async def analyze_catalog(
     session: DbSession,
     _user: CurrentUser,
-    site_id: int | None = Query(None, description="Yerleşkeye göre filtrele"),
+    site_id: ScopedSiteId = None,
 ) -> CatalogAnalysisResponse:
     """Çok kategorili KDS analizi.
 
@@ -180,6 +180,9 @@ async def create_stock_entry(
     Sipariş kapatma, stok artışını KENDİSİ yaptığından çift sayım olmaması
     için burada ayrıca stok eklenmez.
     """
+    # Kapsamı sınırlı yönetici başka yerleşkeye stok giremez.
+    assert_site_access(admin, payload.site_id)
+
     site = inventory_repo.get_site(session, payload.site_id)
     if site is None:
         raise HTTPException(
@@ -284,8 +287,8 @@ async def create_stock_entry(
 async def list_events(
     session: DbSession,
     _user: CurrentUser,
-    site_id: int | None = Query(None),
     days: int | None = Query(None, ge=1, le=3650),
+    site_id: ScopedSiteId = None,
 ) -> list[StockoutEventOut]:
     rows = events_repo.list_events(session, site_id=site_id, days=days)
     return [
@@ -314,6 +317,8 @@ async def create_event(
     payload: StockoutEventCreate, session: DbSession, admin: AdminUser
 ) -> StockoutEventOut:
     """Stoksuz kalma / gecikme olayı kaydeder ve kök nedene atar."""
+    assert_site_access(admin, payload.site_id)
+
     site = inventory_repo.get_site(session, payload.site_id)
     if site is None:
         raise HTTPException(
@@ -373,8 +378,8 @@ async def create_event(
 async def event_pareto(
     session: DbSession,
     _user: CurrentUser,
-    site_id: int | None = Query(None),
     days: int | None = Query(None, ge=1, le=3650),
+    site_id: ScopedSiteId = None,
 ) -> ParetoResponse:
     """Kök neden Pareto dağılımı — sayısal seri; çizim frontend'de."""
     return ParetoResponse(**events_repo.pareto(session, site_id=site_id, days=days))
@@ -387,7 +392,7 @@ async def event_pareto(
 @router.get("/audit", response_model=list[AuditLogOut])
 async def list_audit(
     session: DbSession,
-    _admin: AdminUser,
+    _admin: SuperAdminUser,
     limit: int = Query(100, ge=1, le=1000),
 ) -> list[AuditLogOut]:
     """Denetim kayıtları (yalnızca Yönetici)."""

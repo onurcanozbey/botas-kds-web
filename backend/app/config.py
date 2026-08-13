@@ -42,6 +42,7 @@ class Settings(BaseSettings):
     #: gerçek kullanımda ilk girişte değiştirilmelidir.
     seed_admin_password: str = "admin123"
     seed_viewer_password: str = "viewer123"
+    seed_user_password: str = "kullanici123"
 
 
 settings = Settings()

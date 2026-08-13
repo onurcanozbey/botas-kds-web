@@ -194,9 +194,20 @@ def build_item_contexts(
         }
 
         for item in items:
+            snapshot = snapshots.get(item.id)
+
+            # Her yerleşkede her kalem taşınmaz: bir terminalde ofis mobilyası,
+            # bir genel müdürlükte kaynak elektrodu bulunmaz. Stok kaydının
+            # VARLIĞI, o birimin bu kalemi taşıdığının işaretidir; kayıt yoksa
+            # kalem o yerleşkenin kapsamı dışındadır.
+            #
+            # Bu kontrol olmasaydı taşınmayan kalemler "stok 0" sayılıp
+            # yanlışlıkla sipariş eşiğini aşmış görünürdü.
+            if snapshot is None:
+                continue
+
             params: CategoryParameter | None = parameters.get(item.category)
             costs = catalog_repo.effective_costs(item, params)
-            snapshot = snapshots.get(item.id)
 
             contexts.append(
                 ItemContext(

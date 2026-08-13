@@ -26,7 +26,7 @@ from ..schemas import (
     OrderOut,
     OrderTransitionRequest,
 )
-from .deps import AdminUser, CurrentUser, DbSession
+from .deps import AdminUser, CurrentUser, DbSession, ScopedSiteId, assert_site_access
 
 router = APIRouter(prefix="/api/orders", tags=["siparişler"])
 
@@ -63,8 +63,8 @@ def _to_order_out(order, item, site) -> OrderOut:
 async def list_orders(
     session: DbSession,
     _user: CurrentUser,
-    site_id: int | None = Query(None, description="Yerleşkeye göre filtrele"),
     order_status: str | None = Query(None, alias="status", description="Duruma göre filtrele"),
+    site_id: ScopedSiteId = None,
 ) -> list[OrderOut]:
     statuses = (order_status,) if order_status else None
     rows = orders_repo.list_orders(session, site_id=site_id, statuses=statuses)
@@ -75,7 +75,7 @@ async def list_orders(
 async def order_board(
     session: DbSession,
     _user: CurrentUser,
-    site_id: int | None = Query(None),
+    site_id: ScopedSiteId = None,
 ) -> OrderBoard:
     """Kanban panosu: siparişler durum sütunlarına ayrılmış halde.
 
@@ -113,7 +113,7 @@ async def order_board(
 async def generate_suggestions(
     session: DbSession,
     admin: AdminUser,
-    site_id: int | None = Query(None, description="Yalnızca bu yerleşke için üret"),
+    site_id: ScopedSiteId = None,
 ) -> OrderGenerateResponse:
     """Stok durumu REORDER olan kalemler için sipariş önerisi üretir.
 
@@ -168,6 +168,8 @@ async def create_manual_order(
     payload: OrderCreate, session: DbSession, admin: AdminUser
 ) -> OrderOut:
     """Elle sipariş kaydı açar (sistem önerisi beklemeden)."""
+    assert_site_access(admin, payload.site_id)
+
     item = catalog_repo.get_item(session, payload.catalog_id)
     site = inventory_repo.get_site(session, payload.site_id)
     if item is None:
@@ -205,6 +207,8 @@ async def transition_order(
     order = orders_repo.get_order(session, order_id)
     if order is None:
         raise HTTPException(status_code=404, detail="Sipariş bulunamadı.")
+
+    assert_site_access(admin, order.site_id)
 
     try:
         orders_repo.apply_transition(

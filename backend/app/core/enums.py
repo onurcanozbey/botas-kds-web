@@ -178,17 +178,164 @@ ORDER_BOARD_COLUMNS: tuple[OrderStatus, ...] = (
 )
 
 
-class UserRole(str, Enum):
-    """Yetki rolleri. Kurumsal dizin (LDAP/SSO) bütünleşmesi kapsam dışıdır."""
+class SiteType(str, Enum):
+    """Organizasyon birimi türü.
 
-    ADMIN = "ADMIN"      # kategori/parametre/veri değiştirebilir, sipariş yürütür
-    VIEWER = "VIEWER"    # yalnızca okur
+    BOTAŞ örgüt yapısı hiyerarşiktir: terminaller bağlı oldukları bölge
+    müdürlüğü altında yer alır. Tür bilgisi hem hiyerarşinin gösterimi hem
+    de hangi malzeme kategorilerinin o birimde bulunacağı için kullanılır
+    (bir genel müdürlükte kaynak elektrodu, bir terminalde ofis mobilyası
+    aranmaz).
+    """
+
+    GENEL_MUDURLUK = "GENEL_MUDURLUK"
+    DAIRE_BASKANLIGI = "DAIRE_BASKANLIGI"
+    BOLGE_MUDURLUGU = "BOLGE_MUDURLUGU"
+    ISLETME_MUDURLUGU = "ISLETME_MUDURLUGU"
+    TERMINAL = "TERMINAL"
+
+
+SITE_TYPE_LABELS: dict[str, str] = {
+    SiteType.GENEL_MUDURLUK: "Genel Müdürlük",
+    SiteType.DAIRE_BASKANLIGI: "Daire Başkanlığı",
+    SiteType.BOLGE_MUDURLUGU: "Bölge Müdürlüğü",
+    SiteType.ISLETME_MUDURLUGU: "İşletme Müdürlüğü",
+    SiteType.TERMINAL: "Terminal",
+}
+
+
+class UserRole(str, Enum):
+    """Yetki rolleri. Kurumsal dizin (LDAP/SSO) bütünleşmesi kapsam dışıdır.
+
+    Kapsam kuralı: SUPER_ADMIN dışındaki her rol KENDİ YERLEŞKESİYLE
+    sınırlıdır. Bu kısıt arayüzde değil, API bağımlılıklarında uygulanır
+    (bkz. api/deps.py) — arayüzde gizlemek güvenlik önlemi değildir.
+    """
+
+    SUPER_ADMIN = "SUPER_ADMIN"  # tüm yerleşkeler; katalog ve parametre yönetimi
+    SITE_ADMIN = "SITE_ADMIN"    # yalnızca kendi yerleşkesi; talepleri karşılar
+    USER = "USER"                # yalnızca kendi yerleşkesi; talep oluşturur
+    VIEWER = "VIEWER"            # salt okuma (raporlama/denetim)
+
+    #: Eski tek-rollü sürümle uyumluluk için: ADMIN artık SUPER_ADMIN demektir.
+    ADMIN = "SUPER_ADMIN"
 
 
 USER_ROLE_LABELS: dict[str, str] = {
-    UserRole.ADMIN: "Yönetici",
+    UserRole.SUPER_ADMIN: "Sistem Yöneticisi",
+    UserRole.SITE_ADMIN: "Yerleşke Yöneticisi",
+    UserRole.USER: "Kullanıcı",
     UserRole.VIEWER: "Görüntüleyici",
 }
+
+#: Kendi yerleşkesi dışına çıkamayan roller.
+SITE_SCOPED_ROLES: frozenset[str] = frozenset(
+    {UserRole.SITE_ADMIN.value, UserRole.USER.value}
+)
+
+#: Yönetim işlemi yapabilen roller (talep karşılama, sipariş yürütme).
+ADMIN_ROLES: frozenset[str] = frozenset(
+    {UserRole.SUPER_ADMIN.value, UserRole.SITE_ADMIN.value}
+)
+
+
+class UserStatus(str, Enum):
+    """Kayıt onay durumu.
+
+    Kendi kaydını oluşturan kullanıcı doğrudan erişim ALMAZ; yetkili biri
+    onaylayana kadar bekler. Aksi halde herhangi biri kendini yerleşke
+    yöneticisi olarak kaydedip sipariş yürütebilirdi.
+    """
+
+    PENDING = "PENDING"      # onay bekliyor, giriş yapamaz
+    ACTIVE = "ACTIVE"        # onaylandı
+    REJECTED = "REJECTED"    # reddedildi
+    SUSPENDED = "SUSPENDED"  # sonradan askıya alındı
+
+
+USER_STATUS_LABELS: dict[str, str] = {
+    UserStatus.PENDING: "Onay bekliyor",
+    UserStatus.ACTIVE: "Aktif",
+    UserStatus.REJECTED: "Reddedildi",
+    UserStatus.SUSPENDED: "Askıya alındı",
+}
+
+
+class TicketType(str, Enum):
+    """Kullanıcının açtığı talebin türü."""
+
+    STOCK_SHORTAGE = "STOCK_SHORTAGE"  # stok azaldı / tükendi
+    NEW_REQUEST = "NEW_REQUEST"        # yeni malzeme ihtiyacı
+    FAULT_REPORT = "FAULT_REPORT"      # arıza bildirimi (yedek parça gerekebilir)
+    QUALITY_ISSUE = "QUALITY_ISSUE"    # gelen malzemede sorun
+
+
+TICKET_TYPE_LABELS: dict[str, str] = {
+    TicketType.STOCK_SHORTAGE: "Stok azaldı",
+    TicketType.NEW_REQUEST: "Yeni malzeme ihtiyacı",
+    TicketType.FAULT_REPORT: "Arıza bildirimi",
+    TicketType.QUALITY_ISSUE: "Malzeme kalite sorunu",
+}
+
+
+class TicketUrgency(str, Enum):
+    """Talebin aciliyeti. Kuyruk sıralamasını belirler."""
+
+    LOW = "LOW"
+    NORMAL = "NORMAL"
+    HIGH = "HIGH"
+    CRITICAL = "CRITICAL"
+
+
+TICKET_URGENCY_LABELS: dict[str, str] = {
+    TicketUrgency.LOW: "Düşük",
+    TicketUrgency.NORMAL: "Normal",
+    TicketUrgency.HIGH: "Yüksek",
+    TicketUrgency.CRITICAL: "Kritik — iş durdu",
+}
+
+#: Kuyruk sıralaması için sayısal ağırlık (küçük = önce).
+TICKET_URGENCY_ORDER: dict[str, int] = {
+    TicketUrgency.CRITICAL: 0,
+    TicketUrgency.HIGH: 1,
+    TicketUrgency.NORMAL: 2,
+    TicketUrgency.LOW: 3,
+}
+
+
+class TicketStatus(str, Enum):
+    """Talep yaşam döngüsü.
+
+        AÇIK ──▶ İNCELEMEDE ──┬──▶ SİPARİŞ VERİLDİ ──▶ KAPANDI
+                              ├──▶ ÇÖZÜLDÜ (stok mevcut) ──▶ KAPANDI
+                              └──▶ REDDEDİLDİ
+
+    Yöneticinin iki yanıt yolu vardır: ya talepten bir sipariş üretir
+    (ORDERED), ya da sipariş gerektirmediğini açıklayarak kapatır
+    (RESOLVED / REJECTED).
+    """
+
+    OPEN = "OPEN"              # kullanıcı açtı, henüz görülmedi
+    IN_REVIEW = "IN_REVIEW"    # yönetici inceliyor
+    ORDERED = "ORDERED"        # sipariş oluşturuldu
+    RESOLVED = "RESOLVED"      # sipariş gerekmedi (stok mevcut vb.)
+    REJECTED = "REJECTED"      # talep uygun bulunmadı
+    CLOSED = "CLOSED"          # kullanıcı da onayladı, kapandı
+
+
+TICKET_STATUS_LABELS: dict[str, str] = {
+    TicketStatus.OPEN: "Açık",
+    TicketStatus.IN_REVIEW: "İncelemede",
+    TicketStatus.ORDERED: "Sipariş verildi",
+    TicketStatus.RESOLVED: "Çözüldü",
+    TicketStatus.REJECTED: "Reddedildi",
+    TicketStatus.CLOSED: "Kapandı",
+}
+
+#: Henüz sonuçlanmamış talepler — yönetici kuyruğunda görünür.
+OPEN_TICKET_STATUSES: frozenset[str] = frozenset(
+    {TicketStatus.OPEN.value, TicketStatus.IN_REVIEW.value}
+)
 
 
 class RootCauseCategory(str, Enum):

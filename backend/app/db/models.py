@@ -45,7 +45,12 @@ from ..core.enums import (
     OrderStatus,
     ReviewPolicy,
     RootCauseCategory,
+    SiteType,
+    TicketStatus,
+    TicketType,
+    TicketUrgency,
     UserRole,
+    UserStatus,
 )
 from .base import Base
 
@@ -59,36 +64,91 @@ def _utcnow() -> datetime:
 # ---------------------------------------------------------------------------
 
 class Site(Base):
-    """Fiziksel yerleşke (tesis). Stok, sipariş ve olaylar yerleşke bazlıdır."""
+    """Organizasyon birimi (yerleşke). Stok, sipariş, olay ve talepler
+    yerleşke bazlıdır.
+
+    Hiyerarşiktir: terminaller bağlı oldukları bölge müdürlüğünü `parent_id`
+    ile gösterir. Bu, hem arayüzdeki ağaç görünümü hem de ileride "bölge
+    müdürü alt birimlerini de görsün" gibi bir yetki kuralı için gerekli
+    yapıyı sağlar.
+    """
 
     __tablename__ = "sites"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     code: Mapped[str] = mapped_column(String(32), unique=True, index=True)
-    name: Mapped[str] = mapped_column(String(120))
+    name: Mapped[str] = mapped_column(String(160))
+    site_type: Mapped[str] = mapped_column(
+        String(24), default=SiteType.ISLETME_MUDURLUGU.value, index=True
+    )
+
+    #: Bağlı olduğu üst birim (ör. Dörtyol Terminali → Petrol İşl. Bölge Md.).
+    parent_id: Mapped[int | None] = mapped_column(
+        ForeignKey("sites.id", ondelete="SET NULL"), default=None, index=True
+    )
+
+    city: Mapped[str | None] = mapped_column(String(60), default=None)
+    district: Mapped[str | None] = mapped_column(String(60), default=None)
     description: Mapped[str | None] = mapped_column(String(255), default=None)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 
+    parent: Mapped["Site | None"] = relationship(remote_side="Site.id", backref="children")
     inventory: Mapped[list["InventorySnapshot"]] = relationship(back_populates="site")
     orders: Mapped[list["Order"]] = relationship(back_populates="site")
+
+    @property
+    def display_location(self) -> str:
+        """'Ceyhan / Adana' biçiminde konum etiketi."""
+        parts = [p for p in (self.district, self.city) if p]
+        return " / ".join(parts) if parts else ""
 
 
 class User(Base):
     """Uygulama kullanıcısı. Şifre bcrypt ile hash'lenir, düz metin saklanmaz.
 
-    Kurumsal dizin (LDAP/SSO) bütünleşmesi kapsam dışıdır; bu tablo PoC
-    düzeyinde rol ayrımı sağlamak içindir.
+    Kayıt akışı: kullanıcı kendi hesabını oluşturur (`PENDING`), yetkili biri
+    onaylayana kadar giriş yapamaz. Kullanıcıları kendi yerleşkesinin
+    yöneticisi, yerleşke yöneticilerini ise sistem yöneticisi onaylar.
+
+    Kurumsal dizin (LDAP/SSO) bütünleşmesi kapsam dışıdır.
     """
 
     __tablename__ = "users"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     username: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    email: Mapped[str | None] = mapped_column(String(160), unique=True, default=None)
     full_name: Mapped[str] = mapped_column(String(120))
+    title: Mapped[str | None] = mapped_column(String(120), default=None)
+    phone: Mapped[str | None] = mapped_column(String(32), default=None)
+
     password_hash: Mapped[str] = mapped_column(String(255))
-    role: Mapped[str] = mapped_column(String(16), default=UserRole.VIEWER.value)
+    role: Mapped[str] = mapped_column(String(16), default=UserRole.USER.value, index=True)
+
+    #: Kullanıcının bağlı olduğu yerleşke. SUPER_ADMIN ve VIEWER için boş
+    #: olabilir (kapsamları tüm sistemdir).
+    site_id: Mapped[int | None] = mapped_column(
+        ForeignKey("sites.id", ondelete="SET NULL"), default=None, index=True
+    )
+
+    status: Mapped[str] = mapped_column(
+        String(16), default=UserStatus.PENDING.value, index=True
+    )
+    #: Kaydı onaylayan/reddeden kullanıcı ve zamanı — denetim için.
+    reviewed_by: Mapped[str | None] = mapped_column(String(64), default=None)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
+    review_note: Mapped[str | None] = mapped_column(String(255), default=None)
+
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
+
+    site: Mapped["Site | None"] = relationship()
+
+    @property
+    def can_login(self) -> bool:
+        """Yalnızca onaylanmış ve etkin hesaplar giriş yapabilir."""
+        return self.is_active and self.status == UserStatus.ACTIVE.value
 
 
 # ---------------------------------------------------------------------------
@@ -338,6 +398,111 @@ class StockoutEvent(Base):
     catalog_item: Mapped[HardwareCatalog | None] = relationship()
 
 
+# ---------------------------------------------------------------------------
+# Talep (ticket) akışı
+# ---------------------------------------------------------------------------
+
+class Ticket(Base):
+    """Sahadaki kullanıcının açtığı malzeme talebi.
+
+    Bu, sistemin "aşağıdan yukarı" akan girdisidir: hesaplama motoru stok
+    seviyelerinden otomatik sipariş önerisi üretirken, ticket akışı sahadaki
+    kişinin gözlemini (stok azaldı, cihaz arızalandı) sisteme sokar. İkisi
+    aynı sipariş kuyruğunda buluşur.
+
+    Yönetici talebi iki yoldan sonuçlandırır:
+      * talepten bir sipariş üretir  → `ORDERED`, `order_id` dolar
+      * sipariş gerekmediğini açıklar → `RESOLVED` veya `REJECTED`
+    """
+
+    __tablename__ = "tickets"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+
+    #: Talebin ait olduğu yerleşke. Kullanıcı kendi yerleşkesi dışına
+    #: talep açamaz; bu kısıt API katmanında zorlanır.
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id", ondelete="CASCADE"), index=True)
+
+    #: Kalem biliniyorsa bağlanır; kullanıcı tam kalemi bilmiyorsa boş
+    #: bırakıp serbest metinle anlatabilir.
+    catalog_id: Mapped[int | None] = mapped_column(
+        ForeignKey("hardware_catalog.id", ondelete="SET NULL"), default=None, index=True
+    )
+    #: Kalem seçilmediyse kullanıcının yazdığı malzeme adı.
+    item_description: Mapped[str | None] = mapped_column(String(200), default=None)
+
+    created_by_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    assigned_to_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), default=None, index=True
+    )
+
+    ticket_type: Mapped[str] = mapped_column(
+        String(24), default=TicketType.STOCK_SHORTAGE.value, index=True
+    )
+    urgency: Mapped[str] = mapped_column(
+        String(16), default=TicketUrgency.NORMAL.value, index=True
+    )
+    status: Mapped[str] = mapped_column(
+        String(16), default=TicketStatus.OPEN.value, index=True
+    )
+
+    title: Mapped[str] = mapped_column(String(160))
+    description: Mapped[str | None] = mapped_column(Text, default=None)
+    quantity_requested: Mapped[float | None] = mapped_column(Float, default=None)
+
+    #: Talep sipariş üretilerek çözüldüyse ilgili sipariş.
+    order_id: Mapped[int | None] = mapped_column(
+        ForeignKey("orders.id", ondelete="SET NULL"), default=None
+    )
+    #: Yöneticinin kapanış açıklaması (kullanıcıya gösterilir).
+    resolution_note: Mapped[str | None] = mapped_column(Text, default=None)
+
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, index=True)
+    #: İlk yönetici yanıtının zamanı — yanıt süresi (SLA) ölçümü için.
+    first_response_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+
+    site: Mapped[Site] = relationship()
+    catalog_item: Mapped[HardwareCatalog | None] = relationship()
+    created_by: Mapped[User] = relationship(foreign_keys=[created_by_id])
+    assigned_to: Mapped[User | None] = relationship(foreign_keys=[assigned_to_id])
+    order: Mapped["Order | None"] = relationship()
+    messages: Mapped[list["TicketMessage"]] = relationship(
+        back_populates="ticket", cascade="all, delete-orphan", order_by="TicketMessage.created_at"
+    )
+
+
+class TicketMessage(Base):
+    """Talep üzerindeki yazışma.
+
+    Kullanıcı ile yönetici arasında karşılıklı mesajlaşmayı sağlar; böylece
+    "hangi model?" gibi soruların yanıtı talebin içinde kalır ve karar
+    bağlamı kaybolmaz.
+    """
+
+    __tablename__ = "ticket_messages"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    ticket_id: Mapped[int] = mapped_column(
+        ForeignKey("tickets.id", ondelete="CASCADE"), index=True
+    )
+    author_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    body: Mapped[str] = mapped_column(Text)
+
+    #: Yalnızca yöneticilerin gördüğü iç not (kullanıcıya gösterilmez).
+    is_internal: Mapped[bool] = mapped_column(Boolean, default=False)
+    #: Durum değişikliğiyle birlikte otomatik üretilen sistem mesajı.
+    is_system: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, index=True)
+
+    ticket: Mapped[Ticket] = relationship(back_populates="messages")
+    author: Mapped[User] = relationship()
+
+
 class AuditLog(Base):
     """Kim, ne zaman, neyi değiştirdi.
 
@@ -369,7 +534,14 @@ __all__ = [
     "FailureRecord",
     "Order",
     "StockoutEvent",
+    "Ticket",
+    "TicketMessage",
     "AuditLog",
     "AbcClass",
     "RootCauseCategory",
+    "SiteType",
+    "TicketStatus",
+    "TicketType",
+    "TicketUrgency",
+    "UserStatus",
 ]

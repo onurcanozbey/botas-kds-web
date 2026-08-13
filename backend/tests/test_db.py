@@ -38,9 +38,9 @@ from app.security import (
 # ---------------------------------------------------------------------------
 
 def test_seed_populates_every_table(seeded_session):
-    assert seeded_session.query(Site).count() == 3
+    assert seeded_session.query(Site).count() == len(gen.SITES)
     assert seeded_session.query(HardwareCatalog).count() == len(gen.CATALOG)
-    assert seeded_session.query(User).count() == 2
+    assert seeded_session.query(User).count() > 5
     assert seeded_session.query(CategoryParameter).count() == len(gen.CATEGORY_DEFAULTS)
     assert seeded_session.query(FleetCohort).count() > 0
     assert seeded_session.query(InventorySnapshot).count() > 0
@@ -125,10 +125,29 @@ def test_time_series_items_have_demand_history(seeded_session):
     assert set(non_weibull) <= with_history
 
 
-def test_every_site_has_inventory_for_every_item(seeded_session):
-    sites = seeded_session.query(Site).count()
-    items = seeded_session.query(HardwareCatalog).count()
-    assert seeded_session.query(InventorySnapshot).count() == sites * items
+def test_sites_only_stock_their_own_categories(seeded_session):
+    """Her yerleşkede her kalem taşınmaz.
+
+    Bir terminalde ofis mobilyası, bir genel müdürlükte kaynak elektrodu
+    bulunmaz. Stok kaydının varlığı, o birimin kalemi taşıdığının işaretidir.
+    """
+    from app.core.data_generator import categories_for_site
+
+    rows = seeded_session.execute(
+        select(Site.site_type, HardwareCatalog.category)
+        .select_from(InventorySnapshot)
+        .join(Site, Site.id == InventorySnapshot.site_id)
+        .join(HardwareCatalog, HardwareCatalog.id == InventorySnapshot.catalog_id)
+        .distinct()
+    ).all()
+
+    assert rows
+    for site_type, category in rows:
+        assert category in categories_for_site(site_type)
+
+    # Tam kartezyen çarpımdan az olmalı, yoksa filtre çalışmıyor demektir.
+    total = seeded_session.query(InventorySnapshot).count()
+    assert total < seeded_session.query(Site).count() * seeded_session.query(HardwareCatalog).count()
 
 
 def test_construction_demand_is_lumpy(seeded_session):
@@ -274,3 +293,73 @@ def test_root_cause_distribution_yields_meaningful_pareto(seeded_session):
     assert result["total_events"] > 0
     # Beş kategoriden en fazla üçü hayati azınlık olmalı.
     assert 1 <= len(result["vital_few"]) <= 3
+
+
+
+# ---------------------------------------------------------------------------
+# Organizasyon hiyerarşisi ve roller (Faz 8)
+# ---------------------------------------------------------------------------
+
+def test_site_hierarchy_is_wired(seeded_session):
+    """Dörtyol Terminali, Petrol İşletmeleri Bölge Müdürlüğü'ne bağlı olmalı."""
+    terminal = seeded_session.scalar(select(Site).where(Site.code == "DORTYOL"))
+    parent = seeded_session.scalar(select(Site).where(Site.code == "PIBM"))
+
+    assert terminal.parent_id == parent.id
+    assert terminal.site_type == "TERMINAL"
+    assert parent.site_type == "BOLGE_MUDURLUGU"
+
+
+def test_sites_carry_location_information(seeded_session):
+    gm = seeded_session.scalar(select(Site).where(Site.code == "GM"))
+    assert gm.city == "Ankara"
+    assert gm.district == "Bilkent"
+    assert gm.display_location == "Bilkent / Ankara"
+
+
+def test_site_without_district_still_renders_location(seeded_session):
+    """İlçesi girilmemiş birimde konum etiketi yalnızca ili göstermeli."""
+    erzurum = seeded_session.scalar(select(Site).where(Site.code == "DGI4"))
+    assert erzurum.district is None
+    assert erzurum.display_location == "Erzurum"
+
+
+def test_seeded_roles_cover_every_level(seeded_session):
+    from app.core.enums import UserRole
+
+    roles = set(seeded_session.scalars(select(User.role)).all())
+    assert UserRole.SUPER_ADMIN.value in roles
+    assert UserRole.SITE_ADMIN.value in roles
+    assert UserRole.USER.value in roles
+    assert UserRole.VIEWER.value in roles
+
+
+def test_site_scoped_users_have_a_site(seeded_session):
+    """Yerleşke yöneticisi ve kullanıcı mutlaka bir birime bağlı olmalı;
+    aksi halde hiçbir işlem yapamazlar."""
+    from app.core.enums import SITE_SCOPED_ROLES
+
+    scoped = seeded_session.scalars(
+        select(User).where(User.role.in_(SITE_SCOPED_ROLES))
+    ).all()
+    assert scoped
+    assert all(u.site_id is not None for u in scoped)
+
+
+def test_pending_users_cannot_login(seeded_session):
+    from app.core.enums import UserStatus
+
+    pending = seeded_session.scalars(
+        select(User).where(User.status == UserStatus.PENDING.value)
+    ).all()
+    assert pending, "onay akışını göstermek için bekleyen kayıt bulunmalı"
+    assert all(not u.can_login for u in pending)
+
+
+def test_active_users_can_login(seeded_session):
+    from app.core.enums import UserStatus
+
+    active = seeded_session.scalars(
+        select(User).where(User.status == UserStatus.ACTIVE.value)
+    ).all()
+    assert all(u.can_login for u in active)

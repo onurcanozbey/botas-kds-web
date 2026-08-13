@@ -13,6 +13,7 @@ from sqlalchemy.exc import IntegrityError
 
 from ..core.enums import (
     CATEGORY_LABELS,
+    SITE_TYPE_LABELS,
     INVENTORY_POLICY_LABELS,
     REVIEW_POLICY_LABELS,
     label_for,
@@ -28,7 +29,7 @@ from ..schemas import (
     CategoryParameterUpdate,
     SiteOut,
 )
-from .deps import AdminUser, CurrentUser, DbSession
+from .deps import CurrentUser, DbSession, SuperAdminUser
 
 router = APIRouter(prefix="/api", tags=["katalog"])
 
@@ -80,15 +81,38 @@ def _to_parameter_out(parameters) -> CategoryParameterOut:
 @router.get("/sites", response_model=list[SiteOut])
 async def list_sites(session: DbSession, _user: CurrentUser) -> list[SiteOut]:
     """Etkin yerleşkeler. Arayüzdeki yerleşke seçici bunu kullanır."""
+    sites = inventory_repo.list_sites(session)
+    by_id = {s.id: s for s in sites}
+
+    def depth_of(site) -> int:
+        """Hiyerarşideki derinlik. Döngüye karşı üst sınır uygulanır —
+        bozuk bir parent zinciri arayüzü sonsuz döngüye sokmamalı."""
+        depth, current, guard = 0, site, 0
+        while current.parent_id and guard < 10:
+            current = by_id.get(current.parent_id)
+            if current is None:
+                break
+            depth += 1
+            guard += 1
+        return depth
+
     return [
         SiteOut(
             id=site.id,
             code=site.code,
             name=site.name,
+            site_type=site.site_type,
+            site_type_label=label_for(site.site_type, SITE_TYPE_LABELS),
+            parent_id=site.parent_id,
+            parent_name=by_id[site.parent_id].name if site.parent_id in by_id else None,
+            city=site.city,
+            district=site.district,
+            location=site.display_location,
             description=site.description,
             is_active=site.is_active,
+            depth=depth_of(site),
         )
-        for site in inventory_repo.list_sites(session)
+        for site in sites
     ]
 
 
@@ -144,7 +168,7 @@ async def list_catalog(
 
 @router.post("/catalog", response_model=CatalogItemOut, status_code=status.HTTP_201_CREATED)
 async def create_catalog_item(
-    payload: CatalogItemCreate, session: DbSession, admin: AdminUser
+    payload: CatalogItemCreate, session: DbSession, admin: SuperAdminUser
 ) -> CatalogItemOut:
     """Yeni envanter kalemi ekler (yalnızca Yönetici)."""
     if catalog_repo.get_item_by_code(session, payload.code):
@@ -184,7 +208,7 @@ async def create_catalog_item(
 
 @router.patch("/catalog/{catalog_id}", response_model=CatalogItemOut)
 async def update_catalog_item(
-    catalog_id: int, payload: CatalogItemUpdate, session: DbSession, admin: AdminUser
+    catalog_id: int, payload: CatalogItemUpdate, session: DbSession, admin: SuperAdminUser
 ) -> CatalogItemOut:
     item = catalog_repo.get_item(session, catalog_id)
     if item is None:
@@ -216,7 +240,7 @@ async def update_catalog_item(
     response_class=Response,
 )
 async def deactivate_catalog_item(
-    catalog_id: int, session: DbSession, admin: AdminUser
+    catalog_id: int, session: DbSession, admin: SuperAdminUser
 ) -> None:
     """Kalemi pasifleştirir.
 
@@ -250,7 +274,7 @@ async def list_parameters(session: DbSession, _user: CurrentUser) -> list[Catego
 
 @router.put("/parameters/{category}", response_model=CategoryParameterOut)
 async def update_parameters(
-    category: str, payload: CategoryParameterUpdate, session: DbSession, admin: AdminUser
+    category: str, payload: CategoryParameterUpdate, session: DbSession, admin: SuperAdminUser
 ) -> CategoryParameterOut:
     """Kategori politikasını günceller (yalnızca Yönetici)."""
     parameters = catalog_repo.get_parameters(session, category)
