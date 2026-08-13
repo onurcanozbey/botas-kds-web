@@ -229,14 +229,72 @@ export interface DatasetMeta {
 
 // --- Kimlik ----------------------------------------------------------------
 
-export type UserRole = 'ADMIN' | 'VIEWER'
+export type UserRole = 'SUPER_ADMIN' | 'SITE_ADMIN' | 'USER' | 'VIEWER'
+export type UserStatus = 'PENDING' | 'ACTIVE' | 'REJECTED' | 'SUSPENDED'
 
 export interface UserProfile {
+  id: number
   username: string
   full_name: string
+  email: string | null
+  title: string | null
   role: UserRole
   role_label: string
+  status: UserStatus
+  site_id: number | null
+  site_code: string | null
+  site_name: string | null
+  /** Yönetim işlemi yapabilir mi (talep karşılama, sipariş yürütme). */
   is_admin: boolean
+  /** Tüm yerleşkeleri görebilir mi. */
+  is_super_admin: boolean
+  /** Yalnızca kendi yerleşkesiyle sınırlı mı. */
+  is_site_scoped: boolean
+}
+
+export interface RegisterRequest {
+  username: string
+  full_name: string
+  email: string
+  password: string
+  site_id: number
+  requested_role: 'USER' | 'SITE_ADMIN'
+  title?: string | null
+  phone?: string | null
+}
+
+export interface RegisterResponse {
+  username: string
+  full_name: string
+  site_name: string
+  requested_role: string
+  status: UserStatus
+  message: string
+}
+
+export interface PendingUser {
+  id: number
+  username: string
+  full_name: string
+  email: string | null
+  title: string | null
+  phone: string | null
+  role: UserRole
+  role_label: string
+  status: UserStatus
+  status_label: string
+  site_id: number | null
+  site_name: string | null
+  created_at: string
+  reviewed_by: string | null
+  reviewed_at: string | null
+  review_note: string | null
+}
+
+export interface UserReviewRequest {
+  approve: boolean
+  note?: string | null
+  override_role?: 'USER' | 'SITE_ADMIN' | null
 }
 
 export interface TokenResponse {
@@ -247,12 +305,29 @@ export interface TokenResponse {
 
 // --- Referans --------------------------------------------------------------
 
+export type SiteType =
+  | 'GENEL_MUDURLUK'
+  | 'DAIRE_BASKANLIGI'
+  | 'BOLGE_MUDURLUGU'
+  | 'ISLETME_MUDURLUGU'
+  | 'TERMINAL'
+
 export interface Site {
   id: number
   code: string
   name: string
+  site_type: SiteType
+  site_type_label: string
+  parent_id: number | null
+  parent_name: string | null
+  city: string | null
+  district: string | null
+  /** "Ceyhan / Adana" biçiminde konum etiketi. */
+  location: string
   description: string | null
   is_active: boolean
+  /** Hiyerarşideki derinlik (0 = üst birim); girintileme için. */
+  depth: number
 }
 
 export interface CategoryInfo {
@@ -572,4 +647,111 @@ export interface AuditLogEntry {
   entity_type: string
   entity_id: string | null
   detail: string | null
+}
+
+
+// --- Talepler (ticket) -----------------------------------------------------
+
+export type TicketType =
+  | 'STOCK_SHORTAGE'
+  | 'NEW_REQUEST'
+  | 'FAULT_REPORT'
+  | 'QUALITY_ISSUE'
+
+export type TicketUrgency = 'LOW' | 'NORMAL' | 'HIGH' | 'CRITICAL'
+
+export type TicketStatus =
+  | 'OPEN'
+  | 'IN_REVIEW'
+  | 'ORDERED'
+  | 'RESOLVED'
+  | 'REJECTED'
+  | 'CLOSED'
+
+export interface TicketMessage {
+  id: number
+  author_username: string
+  author_name: string
+  author_is_admin: boolean
+  body: string
+  is_internal: boolean
+  is_system: boolean
+  created_at: string
+}
+
+export interface Ticket {
+  id: number
+  site_id: number
+  site_code: string
+  site_name: string
+
+  catalog_id: number | null
+  item_code: string | null
+  item_name: string | null
+  item_description: string | null
+  category: string | null
+
+  created_by_username: string
+  created_by_name: string
+  assigned_to_name: string | null
+
+  ticket_type: TicketType
+  ticket_type_label: string
+  urgency: TicketUrgency
+  urgency_label: string
+  status: TicketStatus
+  status_label: string
+  /** Bu durumdan gidilebilecek durumlar — düğmeler bundan üretilir. */
+  allowed_transitions: TicketStatus[]
+
+  title: string
+  description: string | null
+  quantity_requested: number | null
+
+  order_id: number | null
+  resolution_note: string | null
+
+  created_at: string
+  first_response_at: string | null
+  resolved_at: string | null
+  /** İlk yanıta kadar geçen süre (saat); henüz yanıtlanmadıysa null. */
+  response_hours: number | null
+  /** Talebin açık kalma süresi (saat). */
+  age_hours: number
+
+  message_count: number
+}
+
+export interface TicketDetail extends Ticket {
+  messages: TicketMessage[]
+}
+
+export interface TicketCreateRequest {
+  title: string
+  ticket_type: TicketType
+  urgency: TicketUrgency
+  description?: string | null
+  catalog_id?: number | null
+  item_description?: string | null
+  quantity_requested?: number | null
+}
+
+export interface TicketResolveRequest {
+  to_status: TicketStatus
+  note?: string | null
+  order_quantity?: number | null
+}
+
+export interface TicketQueueSummary {
+  open_count: number
+  unanswered_count: number
+  critical_count: number
+  average_response_hours: number | null
+  oldest_open_hours: number | null
+}
+
+export interface TicketOptions {
+  types: Array<{ value: TicketType; label: string }>
+  urgencies: Array<{ value: TicketUrgency; label: string }>
+  statuses: Array<{ value: TicketStatus; label: string; next: TicketStatus[] }>
 }

@@ -38,7 +38,15 @@ from ..schemas import (
     StockoutEventCreate,
     StockoutEventOut,
 )
-from .deps import AdminUser, CurrentUser, DbSession, ScopedSiteId, SuperAdminUser, assert_site_access
+from .deps import (
+    AdminUser,
+    CurrentUser,
+    DbSession,
+    ScopedSiteId,
+    SuperAdminUser,
+    assert_site_access,
+    resolve_site_scope,
+)
 
 router = APIRouter(prefix="/api", tags=["envanter"])
 
@@ -119,10 +127,19 @@ async def analyze_catalog(
 
 
 @router.get("/analysis/overview", response_model=OverviewResponse)
-async def overview(session: DbSession, _user: CurrentUser) -> OverviewResponse:
-    """Genel Özet — tüm yerleşkelerin birleşik görünümü."""
+async def overview(session: DbSession, user: CurrentUser) -> OverviewResponse:
+    """Genel Özet — yerleşkelerin birleşik görünümü.
+
+    Kapsamı sınırlı kullanıcı (yerleşke yöneticisi, saha kullanıcısı) yalnızca
+    KENDİ yerleşkesini görür. Bu daraltma diğer uç noktalardaki `site_id`
+    kapsam çözümüyle aynı kuralı uygular; burada ayrıca yapılması gerekti
+    çünkü genel özet tanımı gereği yerleşke filtresi almıyor — sonuç olarak
+    yerleşke yöneticisi tüm kurumun stok değerini görebiliyordu.
+    """
+    scoped_site = resolve_site_scope(user, None)
+
     contexts = await anyio.to_thread.run_sync(
-        lambda: inventory_repo.build_item_contexts(session)
+        lambda: inventory_repo.build_item_contexts(session, site_id=scoped_site)
     )
     analysis = await anyio.to_thread.run_sync(run_catalog_analysis, contexts)
 
@@ -130,8 +147,14 @@ async def overview(session: DbSession, _user: CurrentUser) -> OverviewResponse:
     for decision in analysis.decisions:
         by_site.setdefault(decision.site_code or "-", []).append(decision)
 
+    visible_sites = [
+        site
+        for site in inventory_repo.list_sites(session)
+        if scoped_site is None or site.id == scoped_site
+    ]
+
     summaries: list[SiteSummary] = []
-    for site in inventory_repo.list_sites(session):
+    for site in visible_sites:
         decisions = by_site.get(site.code, [])
         summaries.append(
             SiteSummary(
@@ -157,8 +180,10 @@ async def overview(session: DbSession, _user: CurrentUser) -> OverviewResponse:
         kpi=analysis.kpi,
         abc_distribution=analysis.abc_distribution,
         sites=summaries,
-        open_order_count=orders_repo.count_open(session),
-        total_open_order_value_try=round(orders_repo.open_order_value(session), 2),
+        open_order_count=orders_repo.count_open(session, site_id=scoped_site),
+        total_open_order_value_try=round(
+            orders_repo.open_order_value(session, site_id=scoped_site), 2
+        ),
     )
 
 

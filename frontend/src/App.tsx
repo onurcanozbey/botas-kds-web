@@ -2,8 +2,16 @@
  * Uygulama Kabuğu ve Yönlendirme
  * ================================
  *
- * Giriş ekranı kabuğun DIŞINDA (kendi tam ekran düzeni var); geri kalan
- * sayfalar başlık + navigasyon + alt bilgi içeren ortak kabuğu paylaşır.
+ * Giriş ve kayıt ekranları kabuğun DIŞINDA (kendi tam ekran düzenleri var);
+ * geri kalan sayfalar başlık + navigasyon + alt bilgi içeren ortak kabuğu
+ * paylaşır.
+ *
+ * Rollere göre iki ayrı arayüz vardır:
+ *
+ *   * **Saha kullanıcısı (USER)** — yalnızca `/taleplerim`. Analitik ve
+ *     yönetim sayfaları menüde görünmez, adres çubuğundan girilse bile
+ *     kendi portalına yönlendirilir.
+ *   * **Yönetici / görüntüleyici** — tam pano.
  *
  * Referans veriler (yerleşke listesi, kategoriler) kimlik doğrulandıktan
  * SONRA bir kez yüklenir — her sayfanın ayrı ayrı çekmesi gereksiz istek
@@ -13,15 +21,26 @@
 import { useEffect } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { Footer, Header } from './components/Header'
-import { RequireAdmin, RequireAuth } from './components/RouteGuard'
+import {
+  ADMIN_HOME,
+  RedirectPlainUser,
+  RequireAdmin,
+  RequireAuth,
+  RequireSuperAdmin,
+  USER_HOME,
+} from './components/RouteGuard'
 import { AdminCatalogPage } from './pages/AdminCatalogPage'
+import { AdminUsersPage } from './pages/AdminUsersPage'
 import { AnalysisPage } from './pages/AnalysisPage'
 import { InventoryPage } from './pages/InventoryPage'
 import { LoginPage } from './pages/LoginPage'
+import { MyTicketsPage } from './pages/MyTicketsPage'
 import { OrdersPage } from './pages/OrdersPage'
 import { OverviewPage } from './pages/OverviewPage'
+import { RegisterPage } from './pages/RegisterPage'
 import { RootCausePage } from './pages/RootCausePage'
 import { StockEntryPage } from './pages/StockEntryPage'
+import { TicketQueuePage } from './pages/TicketQueuePage'
 import { useAuthStore } from './store/useAuthStore'
 import { useCatalogStore } from './store/useCatalogStore'
 
@@ -43,22 +62,47 @@ function AppShell({ children }: { children: React.ReactNode }) {
   )
 }
 
+type Access = 'any' | 'noPlainUser' | 'admin' | 'superAdmin'
+
 /**
  * Kimlik doğrulaması gerektiren, ortak kabuğu kullanan sayfa sarmalayıcısı.
  *
  * Yetki denetiminin sırası önemli: `RequireAuth` kabuğun DIŞINDA (giriş
- * yapılmamışsa kabuğu hiç kurmaya gerek yok, giriş ekranına gidilir),
- * `RequireAdmin` ise kabuğun İÇİNDE. Böylece yetkisi yetmeyen bir
- * görüntüleyici, "yetkiniz yok" mesajını başlık ve navigasyonla birlikte
- * görür ve başka bir sayfaya geçebilir — aksi halde boş bir ekranda
- * mahsur kalırdı.
+ * yapılmamışsa kabuğu hiç kurmaya gerek yok, giriş ekranına gidilir), rol
+ * denetimleri ise kabuğun İÇİNDE. Böylece yetkisi yetmeyen bir kullanıcı
+ * mesajı navigasyonla birlikte görür ve başka bir sayfaya geçebilir —
+ * aksi halde boş bir ekranda mahsur kalırdı.
  */
-function Protected({ children, adminOnly = false }: { children: React.ReactNode; adminOnly?: boolean }) {
+function Protected({
+  children,
+  access = 'any',
+}: {
+  children: React.ReactNode
+  access?: Access
+}) {
+  let content = children
+
+  if (access === 'superAdmin') content = <RequireSuperAdmin>{children}</RequireSuperAdmin>
+  else if (access === 'admin') content = <RequireAdmin>{children}</RequireAdmin>
+  else if (access === 'noPlainUser') content = <RedirectPlainUser>{children}</RedirectPlainUser>
+
   return (
     <RequireAuth>
-      <AppShell>{adminOnly ? <RequireAdmin>{children}</RequireAdmin> : children}</AppShell>
+      <AppShell>{content}</AppShell>
     </RequireAuth>
   )
+}
+
+/** Rolüne göre kullanıcının ana sayfası. */
+function HomeRedirect() {
+  const status = useAuthStore((state) => state.status)
+  const role = useAuthStore((state) => state.user?.role)
+
+  // Profil henüz yüklenmediyse karar verme; `RequireAuth` bekletir.
+  if (status === 'unknown') return null
+  if (status === 'anonymous') return <Navigate to="/giris" replace />
+
+  return <Navigate to={role === 'USER' ? USER_HOME : ADMIN_HOME} replace />
 }
 
 function AppRoutes() {
@@ -74,11 +118,23 @@ function AppRoutes() {
   return (
     <Routes>
       <Route path="/giris" element={<LoginPage />} />
+      <Route path="/kayit" element={<RegisterPage />} />
 
+      {/* --- Saha kullanıcısı portalı (her role açık) --- */}
+      <Route
+        path="/taleplerim"
+        element={
+          <Protected>
+            <MyTicketsPage />
+          </Protected>
+        }
+      />
+
+      {/* --- Analitik pano: saha kullanıcısına kapalı --- */}
       <Route
         path="/genel-ozet"
         element={
-          <Protected>
+          <Protected access="noPlainUser">
             <OverviewPage />
           </Protected>
         }
@@ -86,7 +142,7 @@ function AppRoutes() {
       <Route
         path="/envanter"
         element={
-          <Protected>
+          <Protected access="noPlainUser">
             <InventoryPage />
           </Protected>
         }
@@ -94,7 +150,7 @@ function AppRoutes() {
       <Route
         path="/siparisler"
         element={
-          <Protected>
+          <Protected access="noPlainUser">
             <OrdersPage />
           </Protected>
         }
@@ -102,7 +158,7 @@ function AppRoutes() {
       <Route
         path="/kok-neden"
         element={
-          <Protected>
+          <Protected access="noPlainUser">
             <RootCausePage />
           </Protected>
         }
@@ -110,32 +166,51 @@ function AppRoutes() {
       <Route
         path="/analiz"
         element={
-          <Protected>
+          <Protected access="noPlainUser">
             <AnalysisPage />
           </Protected>
         }
       />
 
+      {/* --- Yönetici --- */}
       <Route
-        path="/yonetim/stok-girisi"
+        path="/talep-kuyrugu"
         element={
-          <Protected adminOnly>
-            <StockEntryPage />
+          <Protected access="admin">
+            <TicketQueuePage />
           </Protected>
         }
       />
       <Route
+        path="/yonetim/kullanicilar"
+        element={
+          <Protected access="admin">
+            <AdminUsersPage />
+          </Protected>
+        }
+      />
+      <Route
+        path="/yonetim/stok-girisi"
+        element={
+          <Protected access="admin">
+            <StockEntryPage />
+          </Protected>
+        }
+      />
+
+      {/* --- Sistem yöneticisi: kurum geneli ayarlar --- */}
+      <Route
         path="/yonetim/katalog"
         element={
-          <Protected adminOnly>
+          <Protected access="superAdmin">
             <AdminCatalogPage />
           </Protected>
         }
       />
 
-      <Route path="/" element={<Navigate to="/genel-ozet" replace />} />
-      {/* Bilinmeyen adresler ana sayfaya düşer. */}
-      <Route path="*" element={<Navigate to="/genel-ozet" replace />} />
+      <Route path="/" element={<HomeRedirect />} />
+      {/* Bilinmeyen adresler role uygun ana sayfaya düşer. */}
+      <Route path="*" element={<HomeRedirect />} />
     </Routes>
   )
 }

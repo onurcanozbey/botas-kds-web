@@ -310,8 +310,9 @@ const section1 = [
   ),
   p(
     "Bu rapor, sistemin profesyonel web teknolojileriyle yeniden yazılmış ve ardından kalıcı " +
-      "bir veri katmanı, çok kategorili politika motoru ve sipariş iş akışıyla genişletilmiş " +
-      "halini belgeler. " +
+      "bir veri katmanı, çok kategorili politika motoru, BOTAŞ'ın gerçek birim yapısını " +
+      "yansıtan çok yerleşkeli yetkilendirme, sahadan gelen malzeme talepleri (ticket) ve bir " +
+      "sipariş iş akışıyla genişletilmiş halini belgeler. " +
       "İstatistiksel metodoloji birebir korunmuş, mimari ve sunum katmanı baştan kurgulanmıştır. " +
       "Metodolojinin ayrıntılı gerekçeleri ilk raporda yer aldığından, burada özet olarak verilmiş; " +
       "ağırlık mimari, uygulama ve doğrulama tarafına kaydırılmıştır.",
@@ -361,18 +362,21 @@ const section2 = [
   formula("botas-kds-web/"),
   formula("├── backend/            Python · FastAPI · hesaplama motoru"),
   formula("│   ├── app/core/       Web çatısından bağımsız saf hesaplama katmanı"),
-  formula("│   ├── app/api/        REST uç noktaları"),
+  formula("│   ├── app/api/        REST uç noktaları ve yetki/kapsam bağımlılıkları"),
+  formula("│   ├── app/db/         SQLAlchemy modelleri (13 tablo), oturum, seed"),
+  formula("│   ├── app/repositories/ Veri erişimi (rotalar buradan çağırır)"),
   formula("│   ├── app/schemas.py  Pydantic istek/yanıt sözleşmeleri"),
-  formula("│   └── tests/          36 test (pytest)"),
+  formula("│   └── tests/          258 test (pytest)"),
   formula("├── frontend/           React · Vite · TypeScript · Tailwind"),
-  formula("│   └── src/            components · store · api · types · lib"),
+  formula("│   └── src/            pages · components · store · api · types · lib"),
   formula("└── docs/               Bu rapor ve grafiklerini üreten script'ler"),
   spacer(160),
   calloutBox(
     "Tasarım ilkesi:",
-    "app/core katmanı FastAPI'yi hiç tanımaz; yalnızca NumPy/pandas/SciPy kullanan saf " +
-      "fonksiyonlardan oluşur. Bu sayede hesaplama motoru bir web sunucusu ayağa kaldırmadan, " +
-      "doğrudan birim testleriyle doğrulanabilir.",
+    "app/core katmanı FastAPI'yi ve veritabanını hiç tanımaz; yalnızca NumPy/pandas/SciPy " +
+      "kullanan saf fonksiyonlardan oluşur. Katman yönü tek taraflıdır: db → core ve " +
+      "api → repositories → core. Bu sayede hesaplama motoru bir web sunucusu veya veritabanı " +
+      "ayağa kaldırmadan, doğrudan birim testleriyle doğrulanabilir.",
   ),
 ];
 
@@ -516,6 +520,46 @@ const section4 = [
     "Servis seviyesi kaydırıcısı %95'ten %99'a çekildiğinde tarayıcı ağ kaydında tek bir " +
       "/api/analyze isteği görülmüştür; panelin tamamı (beş KPI kartı, uyarı bölümü, dokuz sütunlu " +
       "tablo ve üç grafik) bu tek yanıtla güncellenmiştir.",
+  ),
+  new Paragraph({ children: [new PageBreak()] }),
+  h2("4.4 Çok Sayfalı Yapı ve Rol Bazlı Navigasyon"),
+  p(
+    "Yukarıda anlatılan tek sayfalık analiz akışı, sistem genişledikçe on bir sayfalık bir " +
+      "uygulamanın yalnızca bir bölümü haline gelmiştir. Sayfalar arasında geçiş istemci " +
+      "tarafında yapılır; hiçbir noktada tam sayfa yenilemesi olmaz.",
+  ),
+  makeTable(
+    ["Sayfa", "Kim görür", "İşlevi"],
+    [
+      ["Giriş", "herkes", "İki sekmeli giriş: Yönetici / Kullanıcı"],
+      ["Kayıt", "herkes", "Hiyerarşik birim seçimi, rol talebi, onay bekliyor bilgilendirmesi"],
+      ["Taleplerim", "her oturum", "Talep oluşturma, durum takibi, yazışma, kendi biriminin salt-okunur stoğu"],
+      ["Genel Özet", "yönetici · görüntüleyici", "Kapsamdaki birimlerin KPI'ları, ABC dağılımı, öncelikli öneriler"],
+      ["Envanter", "yönetici · görüntüleyici", "Karar destek tablosu (Basit / Teknik görünüm)"],
+      ["Talep Kuyruğu", "yönetici", "Sahadan gelen talepler ve iki yanıt yolu"],
+      ["Sipariş Takip", "yönetici · görüntüleyici", "Kanban panosu"],
+      ["Kök Neden", "yönetici · görüntüleyici", "Olay kaydı ve Pareto analizi"],
+      ["CSV Analizi", "yönetici · görüntüleyici", "Kayıtlı olmayan veri seti üzerinde hızlı analiz"],
+      ["Kullanıcı Onayları", "yönetici", "Bekleyen kayıtları onaylama / reddetme"],
+      ["Stok Girişi", "yönetici", "Depoya giriş; siparişe bağlanırsa o sipariş kapanır"],
+      ["Katalog & Parametre", "sistem yöneticisi", "Kalem kritikliği, maliyetler, kategori politikaları"],
+    ],
+    [2200, 2700, 4460],
+    { fontSize: 15 },
+  ),
+  spacer(200),
+  p(
+    "Saha kullanıcısı için analitik ve yönetim sayfaları menüde hiç görünmez; adres çubuğundan " +
+      "girilse bile kendi portalına yönlendirilir. Bu rolde \"yetkiniz yok\" mesajı göstermek " +
+      "yerine yönlendirme tercih edilmiştir, çünkü mesaj olmayan bir yetkinin varlığını ima " +
+      "ederdi. Yönetici ve görüntüleyici için ise mesaj gösterilir ve navigasyon erişilebilir " +
+      "kalır; aksi halde kullanıcı boş bir ekranda mahsur kalırdı.",
+  ),
+  p(
+    "Yerleşke seçicisi kapsamı sınırlı roller için açılır liste değil, kilitli bir etikettir. " +
+      "Ayrıca tarayıcıda saklanan önceki yerleşke seçimi, kapsamı sınırlı bir hesapla giriş " +
+      "yapıldığında kendi birimine sabitlenir — aksi halde başka bir hesapla bırakılmış eski bir " +
+      "seçim her istekte 403 üretirdi.",
   ),
   new Paragraph({ children: [new PageBreak()] }),
 ];
@@ -811,11 +855,26 @@ const section5b = [
         "ABC ve VED birlikte okunur: ucuz ama hayati kalemler (koruyucu ekipman gibi) "
           + "ABC'de C sınıfında görünse bile en yüksek eylem önceliğine çıkarılır.",
       ),
-  h2("6.4 Çoklu Yerleşke"),
+  h2("6.4 Çoklu Yerleşke ve Kurum Yapısı"),
   p(
-    "Stok seviyeleri, siparişler ve olay kayıtları yerleşke bazlıdır. Arayüzdeki yerleşke "
-      + "seçicisi tüm sayfaları filtreler; Genel Özet sayfası ise tüm tesislerin birleşik "
-      + "görünümünü sunar.",
+    "Yerleşkeler BOTAŞ'ın gerçek birim yapısını üç seviyede modeller: Genel Müdürlük, "
+      + "Bölge Müdürlüğü ve İşletme Müdürlüğü / Terminal. Toplam 18 birim tanımlıdır ve her "
+      + "birim kendi üst birimine bağlanır (örneğin Dörtyol Terminali, Petrol İşletmeleri "
+      + "Bölge Müdürlüğü'ne). Hiyerarşi yalnızca sunum amaçlı değildir: arayüzdeki yerleşke "
+      + "seçicisi bağlılığı girintiyle gösterir ve kayıt formunda kullanıcı kendi birimini "
+      + "bu ağaç içinden seçer.",
+  ),
+  p(
+    "Her birim yalnızca kendi tipine uygun kategorileri stoklar; bir daire başkanlığında "
+      + "koruyucu ekipman veya inşaat malzemesi bulunmaz. Bu nedenle 18 birim × 26 kalemlik "
+      + "katalog 468 değil, 361 kalem-yerleşke kombinasyonu üretir. Stok kaydının varlığı "
+      + "\"bu birim bu kalemi bulunduruyor\" anlamına gelir; kaydı olmayan kalem, stoğu sıfır "
+      + "sayılıp yanlışlıkla sipariş eşiğinin altında görünmez.",
+  ),
+  p(
+    "Stok seviyeleri, siparişler, talepler ve olay kayıtları yerleşke bazlıdır. Arayüzdeki "
+      + "yerleşke seçicisi tüm sayfaları filtreler; Genel Özet sayfası kapsamdaki tesislerin "
+      + "birleşik görünümünü sunar.",
   ),
   image("fig8_yerleskeler.png", 620, 251),
   caption("Şekil 7 — Yerleşkelere göre stok değeri ve sipariş eşiği aşan kalem sayısı"),
@@ -823,7 +882,7 @@ const section5b = [
     ["Yerleşke", "Kalem", "Stok değeri", "Sipariş eşiği aşan", "Bunlardan hayati"],
     siteRows,
     [2600, 900, 2200, 1900, 1760],
-    // Vurgulama yok: üç yerleşkede de hayati kalem açığı var, hepsini
+    // Vurgulama yok: hemen her birimde hayati kalem açığı var, hepsini
     // kırmızıya boyamak hiçbir şey ayırt etmezdi.
     { align: ["l", "r", "r", "r", "r"], fontSize: 16 },
   ),
@@ -898,19 +957,107 @@ const section5b = [
           + "dayalı yanıtlar.",
       )
     : p("Pareto analizi, yeterli olay kaydı biriktiğinde anlamlı hale gelir."),
-  h2("6.7 Kimlik Doğrulama ve Rol Ayrımı"),
+  h2("6.7 Roller, Yetki Kapsamı ve Kayıt Akışı"),
   p(
-    "İki rol tanımlıdır. Yönetici katalog ve parametreleri değiştirebilir, sipariş "
-      + "durumlarını yürütebilir ve stok girişi yapabilir; Görüntüleyici yalnızca okur. "
-      + "Yetki denetimi rota gövdesinde koşul ifadeleriyle değil, bağımlılık enjeksiyonuyla "
+    "Dört rol tanımlıdır. Sistem Yöneticisi tüm birimleri görür ve kurum geneli ayarları "
+      + "(katalog, kategori parametreleri) değiştirir. Yerleşke Yöneticisi yalnızca kendi "
+      + "biriminde çalışır: gelen talepleri karşılar, sipariş yürütür, stok girişi yapar. "
+      + "Saha Kullanıcısı yalnızca talep açar ve kendi taleplerini izler. Görüntüleyici "
+      + "salt okunur erişime sahiptir.",
+  ),
+  makeTable(
+    ["Yetki", "Saha Kullanıcısı", "Yerleşke Yön.", "Sistem Yön.", "Görüntüleyici"],
+    [
+      ["Talep açma", "Kendi birimi", "Kendi birimi", "Evet", "—"],
+      ["Talepleri karşılama", "—", "Kendi birimi", "Tümü", "—"],
+      ["Analitik ekranlar", "—", "Kendi birimi", "Tümü", "Tümü"],
+      ["Sipariş yürütme, stok girişi", "—", "Evet", "Evet", "—"],
+      ["Kullanıcı kaydı onaylama", "—", "Kendi biriminin kullanıcıları", "Yönetici kayıtları dahil", "—"],
+      ["Katalog / kategori parametreleri", "—", "—", "Evet", "—"],
+    ],
+    [2700, 1750, 1750, 1650, 1510],
+    { align: ["l", "c", "c", "c", "c"], fontSize: 15 },
+  ),
+  spacer(200),
+  p(
+    "Yetki denetimi rota gövdesinde koşul ifadeleriyle değil, bağımlılık enjeksiyonuyla "
       + "yapılır — bir uç noktanın yönetici gerektirdiği imzasına bakınca görülür ve "
-      + "unutulması zorlaşır. Her yönetici işlemi denetim izine yazılır.",
+      + "unutulması zorlaşır. Yerleşke kapsamı da aynı yerde çözülür: kapsamı sınırlı bir "
+      + "kullanıcı için sorgudaki yerleşke filtresi daima kendi birimidir, farklı bir birim "
+      + "istendiğinde istek 403 ile reddedilir. Arayüzdeki menü gizleme ve kilitli yerleşke "
+      + "etiketi bir güvenlik önlemi değil, kullanıcıyı kesin reddedilecek ekranlara "
+      + "götürmeme tercihidir. Her yönetici işlemi denetim izine yazılır.",
+  ),
+  p(
+    "Sisteme yeni kullanıcı, kayıt formundan katılır. Kayıt hesabı doğrudan açmaz; hesap "
+      + "onay bekler durumunda oluşur ve yetkili bir yönetici karara bağlayana kadar giriş "
+      + "denemeleri reddedilir. Onay merci talep edilen role göre değişir:",
+  ),
+  bullet("Saha kullanıcısı kayıtlarını, kişinin seçtiği birimin yerleşke yöneticisi onaylar."),
+  bullet(
+    "Yerleşke yöneticisi kayıtlarını yalnızca sistem yöneticisi onaylar. Bu kural olmasaydı "
+      + "kayıt formundan herkes kendini yönetici ilan edip sipariş yürütebilirdi.",
+  ),
+  bullet(
+    "Onaylayan yönetici, kaydı reddetmek yerine rolü düşürerek de onaylayabilir; böylece "
+      + "yanlış rol talep eden kişi yeniden kayıt yapmak zorunda kalmaz.",
   ),
   calloutBox(
     "Kapsam sınırı:",
     "Kimlik doğrulama JWT tabanlı ve PoC düzeyindedir. Kurumsal dizin (LDAP/SSO) "
       + "bütünleşmesi, çok faktörlü doğrulama, jeton iptali ve şifre politikası kapsam "
-      + "dışıdır; kurumsal dağıtımdan önce eklenmelidir.",
+      + "dışıdır. Kayıt formu açıktır ve e-posta doğrulaması yapılmaz; kişinin gerçekten o "
+      + "birimde çalıştığı yalnızca onaylayan yöneticinin bilgisine dayanır. Kurumsal "
+      + "dağıtımda kayıt kurum dizininden gelmeli, form yalnızca yetki talebi için "
+      + "kullanılmalıdır.",
+  ),
+  new Paragraph({ children: [new PageBreak()] }),
+  h2("6.8 Saha Talep Akışı (Ticket)"),
+  p(
+    "Sisteme iki yönden girdi akar. Yukarıdan aşağı akan girdi hesaplama motorunun "
+      + "kendisidir: stok seviyesi yeniden sipariş noktasının altına düştüğünde otomatik "
+      + "öneri üretilir. Aşağıdan yukarı akan girdi ise sahadaki kişinin gözlemidir — "
+      + "\"UPS bataryası şişmiş\", \"gaz maskesi filtresi kalmadı\" gibi. Modelin göremediği "
+      + "bu bilgi sisteme talep (ticket) olarak girer ve iki akış aynı sipariş kuyruğunda "
+      + "buluşur.",
+  ),
+  p(
+    "Talep her zaman kullanıcının kendi birimine açılır; yerleşke istemciden alınmaz, "
+      + "oturumdan belirlenir. İstemcinin gönderdiği değere güvenmek, kullanıcının başka bir "
+      + "birime talep açmasına izin verirdi. Talep bir katalog kalemine bağlanabilir ya da "
+      + "serbest metinle tarif edilebilir; ikincisi, henüz katalogda olmayan bir malzemenin "
+      + "de istenebilmesi içindir.",
+  ),
+  formula("AÇIK  →  İNCELEMEDE  →  {SİPARİŞ VERİLDİ | ÇÖZÜLDÜ | REDDEDİLDİ}  →  KAPANDI"),
+  p(
+    "Yerleşke yöneticisinin iki yanıt yolu vardır ve bu ayrım sistemin işletme değerinin "
+      + "merkezindedir:",
+  ),
+  bullet(
+    "Sipariş üret — talepten bir sipariş kaydı doğar ve Kanban panosuna düşer. Sipariş "
+      + "miktarı verilmezse talep edilen miktar kullanılır. Bu yol yalnızca talep bir "
+      + "katalog kalemine bağlıysa açıktır; kalem kodu olmadan sipariş yürütülemez.",
+  ),
+  bullet(
+    "Sipariş gerekmediğini açıkla — talep çözülmüş ya da reddedilmiş olarak kapatılır ve "
+      + "açıklama zorunludur (\"depoda 12 adet mevcut, C-3 rafından teslim alabilirsiniz\" "
+      + "gibi). Gerekçesiz kapatılan bir talep, kullanıcıyı aynı talebi tekrar açmaya iter; "
+      + "zorunluluk bu döngüyü kırar.",
+  ),
+  p(
+    "Kuyruk sırası sunucuda belirlenir: önce hiç yanıtlanmamış talepler, sonra aciliyet, "
+      + "sonra eskilik. Sıralamayı arayüzde yeniden yapmak, sistemin \"en acil\" saydığı "
+      + "talep ile ekranın ilk satırı arasında sessiz bir ayrışma yaratırdı. Yöneticinin "
+      + "ekranındaki dört gösterge (açık, yanıtlanmamış, kritik aciliyetli talep sayısı ve "
+      + "ortalama ilk yanıt süresi) kuyruk sağlığını ölçer; bu değerler de sunucuda "
+      + "hesaplanır.",
+  ),
+  p(
+    "Yazışma iki türlüdür: normal mesajlar her iki tarafça görülür, iç notlar yalnızca "
+      + "yöneticilere gösterilir. Her durum değişikliği ayrıca sistem mesajı olarak akışa "
+      + "düşer; böylece kullanıcı talebine ne olduğunu tek bir yerden okuyabilir. Talebi "
+      + "açan kişi de talebi kapatabilir — \"sorun giderildi\" onayının sahadan gelmesi, "
+      + "yöneticinin varsayımına göre kapatılmasından daha güvenilirdir.",
   ),
   new Paragraph({ children: [new PageBreak()] }),
 ];
@@ -919,10 +1066,10 @@ const section6 = [
   h1("7. Doğrulama ve Test"),
   h2("7.1 Otomatik Test Paketi"),
   p(
-    "Sistem 178 otomatik testle doğrulanmaktadır (Streamlit sürümünde 8, web sürümünün ilk " +
-    "tesliminde 36 test vardı). Testler üç gruba " +
-      "ayrılır: hesaplama motorunun matematiksel doğruluğu, kalıcılık şemasının bütünlüğü ve " +
-    "API'nin arayüzle olan sözleşmesi.",
+    "Sistem 258 otomatik testle doğrulanmaktadır (Streamlit sürümünde 8, web sürümünün ilk " +
+    "tesliminde 36 test vardı). Testler dört gruba " +
+      "ayrılır: hesaplama motorunun matematiksel doğruluğu, kalıcılık şemasının bütünlüğü, " +
+    "API'nin arayüzle olan sözleşmesi ve yetki kapsamının gerçekten zorlanıp zorlanmadığı.",
   ),
   makeTable(
     ["Test grubu", "Neyi doğruluyor"],
@@ -936,16 +1083,22 @@ const section6 = [
       ["Stok sınıflandırma", "REORDER / WARNING / OK / UNKNOWN eşiklerinin doğru uygulanması"],
       ["Servis duyarlılığı", "Servis seviyesi arttıkça güvenlik stokunun azalmaması"],
       ["API sözleşmesi", "Uç nokta yolları, durum kodları, yanıt alanları, doğrulama hataları, CSV dışa aktarım"],
+      ["Durum makineleri", "Sipariş ve talep geçişlerinde yalnızca izinli yolların kabul edilmesi; gerekçe zorunluluğunun uygulanması"],
+      ["Yetki kapsamı", "Bir yerleşke yöneticisinin başka bir birimin envanterini, taleplerini, kullanıcı kayıtlarını veya genel özetini görememesi"],
+      ["Kayıt ve onay", "Onaysız hesabın giriş yapamaması; yerleşke yöneticisi kaydını yalnızca sistem yöneticisinin onaylayabilmesi"],
       ["Uçtan uca tur", "Dosya yükle → dönen kayıtlarla analiz et akışının bütün olarak çalışması"],
     ],
     [2400, 6960],
   ),
   spacer(240),
   h2("7.2 Derleme ve Tip Güvenliği"),
-  bullet("36/36 test başarılı (pytest)."),
+  bullet("258/258 test başarılı (pytest)."),
   bullet("TypeScript derleyicisi katı (strict) kipte hatasız: kullanılmayan değişken, örtük any ve eksik null denetimi yok."),
-  bullet("Üretim derlemesi başarılı; çıktı üç parçaya ayrılmıştır (uygulama 238 kB, grafik kütüphanesi 420 kB, diğer bağımlılıklar 57 kB). Nadiren değişen grafik kütüphanesinin ayrı tutulması, uygulama kodu güncellendiğinde tarayıcı önbelleğinin boşa çıkmasını engeller."),
-  bullet("Uçtan uca akış tarayıcıda doğrulanmıştır: veri üretimi, analiz, üç grafiğin çizimi, tablo sıralaması ve parametre değişiminde otomatik yeniden hesap."),
+  bullet("Üretim derlemesi başarılı; çıktı üç parçaya ayrılmıştır (uygulama 412 kB, grafik kütüphanesi 420 kB, diğer bağımlılıklar 57 kB). Nadiren değişen grafik kütüphanesinin ayrı tutulması, uygulama kodu güncellendiğinde tarayıcı önbelleğinin boşa çıkmasını engeller."),
+  bullet("Uçtan uca akış tarayıcıda doğrulanmıştır: veri üretimi, analiz, grafiklerin çizimi, tablo sıralaması ve parametre değişiminde otomatik yeniden hesap."),
+  bullet("Rol ayrımı tarayıcıda doğrulanmıştır: saha kullanıcısı yalnızca kendi portalını görür ve adres çubuğundan analitik sayfaya gitmeye çalıştığında portalına yönlendirilir; yerleşke yöneticisinin Genel Özet'i 18 birim yerine yalnızca kendi birimini gösterir."),
+  bullet("Talep akışının iki yanıt yolu tarayıcıda doğrulanmıştır: sipariş üretme yolu bir sipariş kaydı doğurup Kanban'a düşürdü; gerekçeyle kapatma yolunda açıklama girilene kadar onay düğmesi kapalı kaldı."),
+  bullet("Kayıt ve onay zinciri tarayıcıda doğrulanmıştır: kayıt → onay bekliyor ekranı → onaysız giriş denemesinin reddi → yönetici onayı → başarılı giriş."),
   // Karşılaştırma tablosu on satırlıdır; sayfa ortasında başlarsa kötü
   // bölünüyor, bu yüzden kendi sayfasında başlatılır.
   pageBreak(),
@@ -964,10 +1117,12 @@ const section6 = [
       ["Yeniden kullanım", "Motor yalnızca arayüzden çağrılabilir", "Motor herhangi bir istemciye API olarak açık"],
       ["Kalıcılık", "Yok — her çalıştırma sıfırdan", "SQLite; katalog, stok, sipariş, denetim izi"],
       ["Kapsam", "Tek kategori (IT donanımı)", "Yedi kategori, beş hesaplama motoru"],
-      ["Yerleşke", "Tek, örtük", "Çoklu; filtre + birleşik özet"],
-      ["Yetki", "Yok", "JWT; Yönetici / Görüntüleyici ayrımı"],
-      ["Sipariş", "Yalnızca uyarı metni", "Durum makineli iş akışı (Kanban)"],
-      ["Test", "8 test", "178 test (motor · şema · API sözleşmesi)"],
+      ["Yerleşke", "Tek, örtük", "18 BOTAŞ birimi; üç seviyeli hiyerarşi, filtre + birleşik özet"],
+      ["Yetki", "Yok", "JWT; dört rol, yerleşke bazlı kapsam denetimi"],
+      ["Kullanıcı yönetimi", "Yok", "Kayıt formu + role göre değişen onay merci"],
+      ["Sahadan girdi", "Yok", "Talep (ticket) akışı; iki yanıt yolu"],
+      ["Sipariş", "Yalnızca uyarı metni", "Durum makineli iş akışı (Kanban); talepten de doğar"],
+      ["Test", "8 test", "258 test (motor · şema · API sözleşmesi · yetki kapsamı)"],
     ],
     [1700, 3630, 4030],
   ),
@@ -989,7 +1144,9 @@ const section7 = [
   h1("9. Sınırlamalar ve Gelecek Çalışma"),
   bullet("Weibull parametreleri donanım türü başına tek bir dağılımla modellenir; üretici veya model bazında ayrıştırma yapılmamıştır."),
   bullet("Kohortların zamanla yaşlanması (renewal) tek periyotluk ufuklar için hesaplanır; çok periyotlu Monte Carlo simülasyonu ileri bir geliştirme olarak önerilir."),
-  bullet("Kimlik doğrulama PoC düzeyindedir: JWT tabanlı, iki rollü. Kurumsal dizin (LDAP/SSO) bütünleşmesi, çok faktörlü doğrulama, jeton iptali ve şifre politikası kapsam dışıdır."),
+  bullet("Kimlik doğrulama PoC düzeyindedir: JWT tabanlı, dört rollü. Kurumsal dizin (LDAP/SSO) bütünleşmesi, çok faktörlü doğrulama, jeton iptali ve şifre politikası kapsam dışıdır."),
+  bullet("Kayıt akışı da PoC düzeyindedir: kayıt formu kimlik doğrulaması gerektirmez, e-posta doğrulaması ve hız sınırlaması içermez. Kişinin gerçekten ilgili birimde çalıştığı yalnızca onaylayan yöneticinin bilgisine dayanır; kurumsal dağıtımda kayıt kurum dizininden gelmeli, form yalnızca yetki talebi için kullanılmalıdır."),
+  bullet("Talep akışında bildirim mekanizması yoktur: yeni bir talep açıldığında veya sonuçlandığında e-posta/SMS gönderilmez, taraflar arayüzü açtığında görür. Kuyruk sıralamasının yanıtlanmamış talepleri öne alması bu eksiği yalnızca kısmen telafi eder."),
   bullet("Kalıcılık SQLite üzerinde ve şema göçü (migration) aracı olmadan kurulmuştur; şema değişiklikleri şu an veritabanının yeniden kurulmasını gerektirir. Çok kullanıcılı kurumsal dağıtımda PostgreSQL ve Alembic önerilir."),
   bullet("Geçmiş analiz sonuçlarının anlık görüntüsü saklanmaz; yalnızca güncel durum ve olay/denetim kayıtları tutulur. Dönemsel karşılaştırma isteniyorsa analiz çıktısının da versiyonlanması gerekir."),
   bullet("MRP motoru tek seviyelidir: ürün ağacı (BOM) patlatma ve kapasite planlama içermez. Proje ihtiyaçları dışarıdan verilmelidir."),
@@ -1003,11 +1160,19 @@ const section7 = [
       "başka sistemlerle bütünleşebilir bir katman örülmüştür.",
   ),
   p(
-    "Sistemin sağladığı fayda üç başlıkta özetlenebilir. Maliyet optimizasyonu: gereksiz yedek " +
+    "Sistemin sağladığı fayda dört başlıkta özetlenebilir. Maliyet optimizasyonu: gereksiz yedek " +
       "parça stoklamanın önüne geçilerek bağlı sermaye ve depolama maliyeti düşürülür. Kesinti " +
       "minimizasyonu: donanımların yaşlanma eğrisi dikkate alındığından, arızalar gerçekleşmeden " +
       "önce gerekli stok hazır bulundurulur. Veriye dayalı karar: sipariş kararları alışkanlıklara " +
-      "değil, istatistiksel ve yöneylem araştırması temelli bir algoritmaya dayanır.",
+      "değil, istatistiksel ve yöneylem araştırması temelli bir algoritmaya dayanır. İzlenebilirlik: " +
+      "sahadan gelen her talep, hangi gerekçeyle karşılandığı veya reddedildiğiyle birlikte kayıt " +
+      "altındadır; talebi açan kişi kararın gerekçesini görür.",
+  ),
+  p(
+    "Modelin göremediği bilgi de sisteme girer. Hesaplama motoru yalnızca kayıtlı tüketim ve " +
+      "arıza verisine bakabilir; \"bu batarya şişmiş\" ya da \"bu partinin bedenleri yanlış gelmiş\" " +
+      "gibi gözlemler yalnızca sahadaki kişide bulunur. Talep akışı bu bilgiyi sisteme sokarak, " +
+      "otomatik önerilerle insan gözlemini aynı sipariş kuyruğunda buluşturur.",
   ),
   rich(
     "Mimari, gerçek veriyle beslenmeye hazırdır: ",
@@ -1034,8 +1199,23 @@ const section7 = [
   p(
     "Arayüz http://localhost:5173, etkileşimli API dokümantasyonu (Swagger) " +
       "http://localhost:8000/docs adresinde açılır. Testler backend klasöründe pytest ile " +
-      "çalıştırılır.",
+      "çalıştırılır. Backend ilk açılışta veritabanı şemasını kurar ve sentetik veriyi yükler.",
   ),
+  spacer(120),
+  p("Sentetik veriyle birlikte gelen demo hesapları:"),
+  makeTable(
+    ["Kullanıcı adı", "Şifre", "Rol"],
+    [
+      ["admin", "admin123", "Sistem yöneticisi (tüm birimler)"],
+      ["ceyhan.admin", "admin123", "Yerleşke yöneticisi — Petrol İşletmeleri Bölge Müdürlüğü"],
+      ["ceyhan.kullanici", "kullanici123", "Saha kullanıcısı — Petrol İşletmeleri Bölge Müdürlüğü"],
+      ["dortyol.kullanici", "kullanici123", "Saha kullanıcısı — Dörtyol Terminali"],
+      ["izleyici", "viewer123", "Görüntüleyici (salt okunur, tüm birimler)"],
+    ],
+    [2200, 1900, 5260],
+    { fontSize: 16 },
+  ),
+  spacer(160),
   h2("11.2 Bu Raporun Üretimi"),
   p(
     "Bu belge elle yazılmamış, docs/generate_report.js script'i tarafından üretilmiştir. " +

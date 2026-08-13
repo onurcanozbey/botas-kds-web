@@ -494,3 +494,71 @@ def test_site_admin_only_lists_own_site_pending_users(api, ceyhan_admin, super_a
 def test_plain_user_cannot_list_registrations(api, ceyhan_user):
     client, _ = api
     assert client.get("/api/auth/users", headers=ceyhan_user).status_code == 403
+
+
+# ---------------------------------------------------------------------------
+# Genel Özet kapsamı
+# ---------------------------------------------------------------------------
+
+def test_overview_is_scoped_to_own_site_for_site_admin(api, ceyhan_admin, super_admin):
+    """Genel Özet yerleşke filtresi almadığı için kapsamı kendisi daraltmalı.
+
+    Aksi halde yerleşke yöneticisi, kurumun tamamının stok değerini ve
+    yerleşke kırılımını görürdü — diğer uç noktalarda 403 ile engellenen
+    bilginin aynısı buradan sızardı.
+    """
+    client, _ = api
+
+    scoped = client.get("/api/analysis/overview", headers=ceyhan_admin).json()
+    everything = client.get("/api/analysis/overview", headers=super_admin).json()
+
+    assert len(scoped["sites"]) == 1
+    assert scoped["sites"][0]["site_code"] == "PIBM"
+    assert len(everything["sites"]) == 18
+
+    # KPI de daraltılmış olmalı; yalnızca liste kırpılmış olsaydı toplam
+    # stok değeri hâlâ kurum genelini gösterirdi.
+    assert scoped["kpi"]["site_count"] == 1
+    assert scoped["kpi"]["total_stock_value_try"] < everything["kpi"]["total_stock_value_try"]
+
+
+def test_overview_open_orders_are_scoped(api, ceyhan_admin, super_admin):
+    client, _ = api
+
+    scoped = client.get("/api/analysis/overview", headers=ceyhan_admin).json()
+    everything = client.get("/api/analysis/overview", headers=super_admin).json()
+
+    assert scoped["open_order_count"] <= everything["open_order_count"]
+    assert scoped["total_open_order_value_try"] <= everything["total_open_order_value_try"]
+
+
+def test_plain_user_overview_is_own_site_only(api, ceyhan_user):
+    client, _ = api
+    data = client.get("/api/analysis/overview", headers=ceyhan_user).json()
+
+    assert [s["site_code"] for s in data["sites"]] == ["PIBM"]
+
+
+# ---------------------------------------------------------------------------
+# Kayıt formunun açık yerleşke listesi
+# ---------------------------------------------------------------------------
+
+def test_registration_site_list_is_public(api):
+    """Kayıt formu, oturum açmadan yerleşke seçebilmeli."""
+    client, _ = api
+    response = client.get("/api/auth/sites")
+
+    assert response.status_code == 200
+    sites = response.json()
+    assert len(sites) == 18
+    assert {"id", "code", "name", "depth", "site_type_label"} <= set(sites[0])
+
+
+def test_public_site_list_matches_authenticated_one(api, super_admin):
+    """İki uç nokta aynı yapıyı üretmeli — ortak dönüşüm kullanılıyor."""
+    client, _ = api
+
+    public = client.get("/api/auth/sites").json()
+    private = client.get("/api/sites", headers=super_admin).json()
+
+    assert public == private

@@ -3,7 +3,7 @@
 Bu klasör, projenin Word formatındaki proje raporunu ve rapordaki grafikleri
 üreten araçları içerir.
 
-**Çıktı:** `BOTAS_IT_KDS_Web_Surumu_Proje_Raporu.docx` (18 sayfa, 8 şekil, 11 tablo)
+**Çıktı:** `BOTAS_IT_KDS_Web_Surumu_Proje_Raporu.docx` (~22 sayfa, 8 şekil, 13 tablo)
 
 ## Neden script ile üretiliyor?
 

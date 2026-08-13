@@ -42,9 +42,20 @@ import type {
   StockEntryResponse,
   StockoutEvent,
   StockoutEventCreate,
+  PendingUser,
+  RegisterRequest,
+  RegisterResponse,
+  Ticket,
+  TicketCreateRequest,
+  TicketDetail,
+  TicketOptions,
+  TicketQueueSummary,
+  TicketResolveRequest,
+  TicketStatus,
   TokenResponse,
   UploadResponse,
   UserProfile,
+  UserReviewRequest,
 } from '../types'
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL ?? ''
@@ -365,5 +376,94 @@ export async function fetchPareto(siteId?: number | null): Promise<ParetoRespons
 
 export async function fetchAuditLog(limit = 100): Promise<AuditLogEntry[]> {
   const { data } = await http.get<AuditLogEntry[]>('/audit', { params: { limit } })
+  return data
+}
+
+
+// --- Kayıt ve onay ---------------------------------------------------------
+
+export async function register(payload: RegisterRequest): Promise<RegisterResponse> {
+  const { data } = await http.post<RegisterResponse>('/auth/register', payload)
+  return data
+}
+
+export async function fetchManagedUsers(status?: string): Promise<PendingUser[]> {
+  const { data } = await http.get<PendingUser[]>('/auth/users', {
+    params: { status },
+  })
+  return data
+}
+
+export async function reviewUser(
+  userId: number,
+  payload: UserReviewRequest,
+): Promise<PendingUser> {
+  const { data } = await http.post<PendingUser>(`/auth/users/${userId}/review`, payload)
+  return data
+}
+
+// --- Talepler (ticket) -----------------------------------------------------
+
+export async function fetchTickets(params?: {
+  status?: TicketStatus
+  onlyMine?: boolean
+  siteId?: number | null
+}): Promise<Ticket[]> {
+  const { data } = await http.get<Ticket[]>('/tickets', {
+    params: {
+      status: params?.status,
+      only_mine: params?.onlyMine,
+      site_id: params?.siteId ?? undefined,
+    },
+  })
+  return data
+}
+
+export async function fetchTicket(ticketId: number): Promise<TicketDetail> {
+  const { data } = await http.get<TicketDetail>(`/tickets/${ticketId}`)
+  return data
+}
+
+export async function createTicket(payload: TicketCreateRequest): Promise<TicketDetail> {
+  const { data } = await http.post<TicketDetail>('/tickets', payload)
+  return data
+}
+
+export async function addTicketMessage(
+  ticketId: number,
+  body: string,
+  isInternal = false,
+): Promise<TicketDetail> {
+  const { data } = await http.post<TicketDetail>(`/tickets/${ticketId}/messages`, {
+    body,
+    is_internal: isInternal,
+  })
+  return data
+}
+
+export async function resolveTicket(
+  ticketId: number,
+  payload: TicketResolveRequest,
+): Promise<TicketDetail> {
+  const { data } = await http.post<TicketDetail>(`/tickets/${ticketId}/resolve`, payload)
+  return data
+}
+
+export async function closeTicket(ticketId: number): Promise<TicketDetail> {
+  const { data } = await http.post<TicketDetail>(`/tickets/${ticketId}/close`)
+  return data
+}
+
+export async function fetchTicketSummary(
+  siteId?: number | null,
+): Promise<TicketQueueSummary> {
+  const { data } = await http.get<TicketQueueSummary>('/tickets/summary', {
+    params: { site_id: siteId ?? undefined },
+  })
+  return data
+}
+
+export async function fetchTicketOptions(): Promise<TicketOptions> {
+  const { data } = await http.get<TicketOptions>('/tickets/meta/options')
   return data
 }

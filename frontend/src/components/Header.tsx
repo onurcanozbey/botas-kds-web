@@ -2,9 +2,12 @@
  * Üst Başlık, Navigasyon ve Alt Bilgi
  * =====================================
  *
- * Yönetici-özel bağlantılar, kullanıcının rolüne göre gizlenir. Bu bir
- * güvenlik önlemi DEĞİLDİR (yetki denetimi sunucuda yapılır); amaç,
- * kullanıcıyı kesin 403 alacağı sayfalara götürmemektir.
+ * Navigasyon kullanıcının rolüne göre daralır. Bu bir güvenlik önlemi
+ * DEĞİLDİR (yetki denetimi sunucuda yapılır); amaç, kullanıcıyı kesin 403
+ * alacağı sayfalara götürmemektir.
+ *
+ * Saha kullanıcısı yalnızca kendi portalını görür — analitik ekranlar bu
+ * rol için hiç var olmadığından menüde de yer almaz.
  */
 
 import { useState } from 'react'
@@ -15,32 +18,45 @@ import {
   BarChart3,
   ClipboardList,
   GaugeCircle,
+  Inbox,
   LayoutGrid,
   LogOut,
   Menu,
   PackagePlus,
   Settings2,
   UploadCloud,
+  UserCheck,
   X,
 } from 'lucide-react'
 import { useAuthStore } from '../store/useAuthStore'
 import { SiteSelector } from './SiteSelector'
 
+/** Bir menü öğesinin hangi rollere görüneceği. */
+type NavAccess = 'all' | 'analyst' | 'admin' | 'superAdmin'
+
 interface NavItem {
   to: string
   label: string
   icon: typeof BarChart3
-  adminOnly?: boolean
+  access: NavAccess
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { to: '/genel-ozet', label: 'Genel Özet', icon: LayoutGrid },
-  { to: '/envanter', label: 'Envanter', icon: BarChart3 },
-  { to: '/siparisler', label: 'Sipariş Takip', icon: ClipboardList },
-  { to: '/kok-neden', label: 'Kök Neden', icon: AlertTriangle },
-  { to: '/analiz', label: 'CSV Analizi', icon: UploadCloud },
-  { to: '/yonetim/stok-girisi', label: 'Stok Girişi', icon: PackagePlus, adminOnly: true },
-  { to: '/yonetim/katalog', label: 'Katalog & Parametre', icon: Settings2, adminOnly: true },
+  { to: '/taleplerim', label: 'Taleplerim', icon: Inbox, access: 'all' },
+  { to: '/genel-ozet', label: 'Genel Özet', icon: LayoutGrid, access: 'analyst' },
+  { to: '/envanter', label: 'Envanter', icon: BarChart3, access: 'analyst' },
+  { to: '/talep-kuyrugu', label: 'Talep Kuyruğu', icon: ClipboardList, access: 'admin' },
+  { to: '/siparisler', label: 'Sipariş Takip', icon: ClipboardList, access: 'analyst' },
+  { to: '/kok-neden', label: 'Kök Neden', icon: AlertTriangle, access: 'analyst' },
+  { to: '/analiz', label: 'CSV Analizi', icon: UploadCloud, access: 'analyst' },
+  { to: '/yonetim/kullanicilar', label: 'Kullanıcı Onayları', icon: UserCheck, access: 'admin' },
+  { to: '/yonetim/stok-girisi', label: 'Stok Girişi', icon: PackagePlus, access: 'admin' },
+  {
+    to: '/yonetim/katalog',
+    label: 'Katalog & Parametre',
+    icon: Settings2,
+    access: 'superAdmin',
+  },
 ]
 
 function navClass({ isActive }: { isActive: boolean }): string {
@@ -56,7 +72,21 @@ export function Header() {
   const user = useAuthStore((state) => state.user)
   const logout = useAuthStore((state) => state.logout)
 
-  const visibleItems = NAV_ITEMS.filter((item) => !item.adminOnly || user?.is_admin)
+  // Saha kullanıcısı yalnızca 'all' öğelerini görür; görüntüleyici analitik
+  // ekranları görür ama yönetim bağlantılarını görmez.
+  const isPlainUser = user?.role === 'USER'
+  const visibleItems = NAV_ITEMS.filter((item) => {
+    switch (item.access) {
+      case 'all':
+        return true
+      case 'analyst':
+        return !isPlainUser
+      case 'admin':
+        return Boolean(user?.is_admin)
+      case 'superAdmin':
+        return Boolean(user?.is_super_admin)
+    }
+  })
 
   return (
     <header className="bg-brand-800 text-white">

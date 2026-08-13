@@ -324,7 +324,9 @@ class RegisterRequest(BaseModel):
     username: str = Field(..., min_length=3, max_length=64, pattern=r"^[a-zA-Z0-9._-]+$")
     full_name: str = Field(..., min_length=3, max_length=120)
     email: str = Field(..., min_length=5, max_length=160)
-    password: str = Field(..., min_length=6, max_length=72)
+    # 72 bayt üst sınırı bcrypt'ten gelir: daha uzun şifreleri sessizce
+    # kırpar, bu da kullanıcının farkında olmadığı bir güvenlik kaybı olurdu.
+    password: str = Field(..., min_length=8, max_length=72)
     site_id: int = Field(..., gt=0, description="Bağlı olunan yerleşke (zorunlu)")
     requested_role: Literal["USER", "SITE_ADMIN"] = "USER"
     title: str | None = Field(None, max_length=120)

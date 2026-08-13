@@ -93,6 +93,13 @@ export function OverviewPage() {
 
   const { kpi, abc_distribution: abc, sites } = overview
 
+  // Kapsamı sınırlı kullanıcıya (yerleşke yöneticisi) sunucu tek yerleşke
+  // döndürür; "tüm yerleşkeler" demek yanıltıcı olurdu.
+  const scopeLabel =
+    kpi.site_count === 1
+      ? 'Bu yerleşkedeki eldeki stok'
+      : 'Tüm yerleşkelerdeki eldeki stok'
+
   return (
     <div className="space-y-6">
       <div>
@@ -110,7 +117,7 @@ export function OverviewPage() {
           icon={<Wallet className="size-5" />}
           label="Toplam Stok Değeri"
           value={formatCompactCurrency(kpi.total_stock_value_try)}
-          detail="Tüm yerleşkelerdeki eldeki stok"
+          detail={scopeLabel}
         />
         <StatCard
           icon={<AlertOctagon className="size-5" />}

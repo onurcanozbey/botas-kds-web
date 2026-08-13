@@ -13,7 +13,6 @@ from sqlalchemy.exc import IntegrityError
 
 from ..core.enums import (
     CATEGORY_LABELS,
-    SITE_TYPE_LABELS,
     INVENTORY_POLICY_LABELS,
     REVIEW_POLICY_LABELS,
     label_for,
@@ -30,6 +29,7 @@ from ..schemas import (
     SiteOut,
 )
 from .deps import CurrentUser, DbSession, SuperAdminUser
+from .site_view import build_site_list
 
 router = APIRouter(prefix="/api", tags=["katalog"])
 
@@ -81,39 +81,7 @@ def _to_parameter_out(parameters) -> CategoryParameterOut:
 @router.get("/sites", response_model=list[SiteOut])
 async def list_sites(session: DbSession, _user: CurrentUser) -> list[SiteOut]:
     """Etkin yerleşkeler. Arayüzdeki yerleşke seçici bunu kullanır."""
-    sites = inventory_repo.list_sites(session)
-    by_id = {s.id: s for s in sites}
-
-    def depth_of(site) -> int:
-        """Hiyerarşideki derinlik. Döngüye karşı üst sınır uygulanır —
-        bozuk bir parent zinciri arayüzü sonsuz döngüye sokmamalı."""
-        depth, current, guard = 0, site, 0
-        while current.parent_id and guard < 10:
-            current = by_id.get(current.parent_id)
-            if current is None:
-                break
-            depth += 1
-            guard += 1
-        return depth
-
-    return [
-        SiteOut(
-            id=site.id,
-            code=site.code,
-            name=site.name,
-            site_type=site.site_type,
-            site_type_label=label_for(site.site_type, SITE_TYPE_LABELS),
-            parent_id=site.parent_id,
-            parent_name=by_id[site.parent_id].name if site.parent_id in by_id else None,
-            city=site.city,
-            district=site.district,
-            location=site.display_location,
-            description=site.description,
-            is_active=site.is_active,
-            depth=depth_of(site),
-        )
-        for site in sites
-    ]
+    return build_site_list(session)
 
 
 @router.get("/categories", response_model=list[CategoryInfo])

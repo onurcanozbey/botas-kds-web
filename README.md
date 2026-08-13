@@ -26,8 +26,17 @@ botas-kds-web/
 
 Sistem yedi envanter kategorisini (IT donanımı, PC parçaları, elektronik, gıda,
 mobilya, koruyucu ekipman, inşaat malzemeleri) **beş farklı hesaplama motoruyla**
-yönetir, üç yerleşkeyi ayrı ayrı izler ve hesap sonucunu bir sipariş iş akışına
-bağlar.
+yönetir, BOTAŞ'ın **18 birimini** ayrı ayrı izler ve hesap sonucunu bir sipariş iş
+akışına bağlar.
+
+Sisteme iki yönden girdi akar:
+
+* **Yukarıdan aşağı** — hesaplama motoru stok seviyelerini yeniden sipariş
+  noktasıyla karşılaştırıp otomatik sipariş önerisi üretir.
+* **Aşağıdan yukarı** — sahadaki kullanıcı bir **talep (ticket)** açar; yerleşke
+  yöneticisi bunu ya siparişe dönüştürür ya da gerekçesiyle kapatır.
+
+İkisi aynı sipariş kuyruğunda buluşur.
 
 Bu ayrım, motorun arayüzden bağımsız olarak test edilebilmesini ve ileride başka bir
 istemcinin (mobil uygulama, Excel eklentisi, zamanlanmış rapor işi) aynı API'yi
@@ -132,10 +141,17 @@ cd backend
 venv\Scripts\python -m pytest
 ```
 
-178 test: hesaplama motoru (parametre kurtarma, olasılık sınırları, monotonluk, EOQ
-minimumu, ABC eşikleri, Newsvendor kritik oranı, FEFO, MRP planı), kalıcılık şeması
-(seed bütünlüğü, yabancı anahtar kısıtları, şifre/JWT) ve API sözleşmesi (rol ayrımı,
-sipariş durum geçişleri, stok girişi yan etkileri, Pareto sıralaması).
+258 test dört katmanı kapsar:
+
+- **Hesaplama motoru** — parametre kurtarma, olasılık sınırları, monotonluk, EOQ
+  minimumu, ABC eşikleri, Newsvendor kritik oranı, FEFO, MRP planı.
+- **Kalıcılık şeması** — seed bütünlüğü, yabancı anahtar kısıtları, şifre/JWT.
+- **API sözleşmesi** — sipariş ve talep durum geçişleri, stok girişi yan etkileri,
+  Pareto sıralaması.
+- **Yetki kapsamı** — bir yerleşke yöneticisi başka bir yerleşkenin envanterini,
+  taleplerini, kullanıcı kayıtlarını ya da genel özetini görebiliyor mu? Bu sorular
+  doğrudan uç noktalara sorulur, çünkü yetki arayüzde menü gizleyerek değil API'de
+  zorlanır.
 
 ### 4. Proje raporu (isteğe bağlı)
 
@@ -145,19 +161,112 @@ tüm sayılar ve grafikler çalışan API'nin gerçek çıktısından okunur. Ay
 
 ---
 
+## Organizasyon Yapısı ve Roller
+
+Yerleşkeler gerçek BOTAŞ birim yapısını üç seviyede modeller:
+
+```
+BOTAŞ Genel Müdürlüğü
+└── Doğal Gaz İletim ve Piyasa İşlemleri Daire Başkanlığı
+Petrol İşletmeleri Bölge Müdürlüğü
+└── Dörtyol Terminali
+LNG İşletme Müdürlüğü
+Doğal Gaz İletim I–IV. Bölge Müdürlükleri
+Tuz Gölü · Silivri · Trakya · Ege · Güney Marmara ·
+Akdeniz · Orta Anadolu · Karadeniz · Güneydoğu Anadolu İşletme Müdürlükleri
+```
+
+Her birim yalnızca kendi tipine uygun kategorileri stoklar; örneğin bir daire
+başkanlığında koruyucu ekipman ve inşaat malzemesi bulunmaz.
+
+### Rol matrisi
+
+| | Saha Kullanıcısı | Yerleşke Yöneticisi | Sistem Yöneticisi | Görüntüleyici |
+| --- | :-: | :-: | :-: | :-: |
+| Talep açma | ✔ (kendi birimi) | ✔ (kendi birimi) | ✔ | — |
+| Kendi taleplerini izleme | ✔ | ✔ | ✔ | — |
+| Birimin tüm taleplerini karşılama | — | ✔ (kendi birimi) | ✔ (tümü) | — |
+| Analitik ekranlar | — | ✔ (kendi birimi) | ✔ (tümü) | ✔ (tümü) |
+| Sipariş yürütme, stok girişi | — | ✔ | ✔ | — |
+| Kullanıcı kaydı onaylama | — | ✔ (kendi biriminin kullanıcıları) | ✔ (yönetici kayıtları dahil) | — |
+| Katalog / kategori parametreleri | — | — | ✔ | — |
+
+**Kapsam kuralı sunucuda zorlanır.** Yerleşke yöneticisi ve saha kullanıcısı için
+`site_id` filtresi oturumdan türetilir; farklı bir yerleşke istendiğinde `403`
+döner. Arayüzdeki menü gizleme ve kilitli yerleşke etiketi bir güvenlik önlemi
+değil, kullanıcıyı kesin reddedilecek ekranlara götürmeme tercihidir.
+
+### Kayıt ve onay akışı
+
+```
+Kayıt formu ──▶ hesap PENDING durumunda bekler
+                 │
+                 ├── talep edilen rol USER      ──▶ yerleşke yöneticisi onaylar
+                 └── talep edilen rol SITE_ADMIN ──▶ yalnızca sistem yöneticisi onaylar
+                                                     │
+                                            onay ──▶ ACTIVE (giriş açılır)
+                                            ret  ──▶ REJECTED (giriş kapalı)
+```
+
+İkinci kural olmasaydı, kayıt formundan herkes kendini yönetici ilan edip sipariş
+yürütebilirdi. Kayıt formunun yerleşke listesi `GET /api/auth/sites` üzerinden
+kimlik doğrulaması olmadan sunulur — kişi kaydolmadan önce kendi birimini
+seçebilmelidir.
+
+### Talep (ticket) iş akışı
+
+```
+        ┌──────────────┐
+        │    AÇIK      │ ◀── saha kullanıcısı talebi açar
+        └──────┬───────┘
+               │
+        ┌──────▼───────┐
+        │  İNCELEMEDE  │
+        └──────┬───────┘
+               │  Yöneticinin iki yanıt yolu
+      ┌────────┴─────────────────────────┐
+      │                                  │
+┌─────▼────────────┐          ┌──────────▼──────────────────┐
+│ SİPARİŞ VERİLDİ  │          │  ÇÖZÜLDÜ  /  REDDEDİLDİ     │
+│ sipariş kaydı    │          │  açıklama ZORUNLU           │
+│ Kanban'a düşer   │          │  ("depoda var", "kullanım   │
+└─────┬────────────┘          │   dışı" gibi gerekçe)       │
+      │                       └──────────┬──────────────────┘
+      └───────────┬──────────────────────┘
+            ┌─────▼──────┐
+            │  KAPANDI   │ ◀── talebi açan kişi de kapatabilir
+            └────────────┘
+```
+
+Açıklamanın zorunlu tutulması bilinçli: gerekçesiz kapatılan bir talep, kullanıcıyı
+aynı talebi tekrar açmaya iter.
+
+---
+
 ## Kullanım Akışı
 
-Giriş yaptıktan sonra üst şeritteki **yerleşke seçicisi** tüm sayfaları filtreler.
+Giriş ekranında iki sekme vardır — **Yönetici** ve **Kullanıcı**. Sekme yetkiyi
+belirlemez (rol sunucudaki hesap kaydından gelir); yalnızca giriş sonrası açılacak
+sayfayı seçer.
 
-| Sayfa | İşlevi |
-| --- | --- |
-| **Genel Özet** | Tüm yerleşkelerin birleşik KPI'ları, ABC dağılımı, öncelikli sipariş önerileri |
-| **Envanter** | Karar destek tablosu. *Basit* görünüm Min-Max seviyelerini, *Teknik* görünüm talep tahmini ve güvenlik stokunu gösterir |
-| **Sipariş Takip** | Kanban panosu: Önerildi → Verildi → Teslim Alındı |
-| **Kök Neden** | Ishikawa kategorilerine göre olay kaydı ve Pareto analizi |
-| **CSV Analizi** | Sisteme kayıtlı olmayan bir veri seti üzerinde hızlı analiz (sonuç veritabanına yazılmaz) |
-| **Stok Girişi** *(yönetici)* | Depoya giriş kaydı; siparişe bağlanırsa o sipariş kapanır |
-| **Katalog & Parametre** *(yönetici)* | Kalem kritikliği (VED), maliyetler ve kategori politikaları |
+Giriş yaptıktan sonra üst şeritteki **yerleşke seçicisi** tüm sayfaları filtreler.
+Kapsamı sınırlı roller için seçici kilitli bir etiket olarak görünür.
+
+| Sayfa | Kim görür | İşlevi |
+| --- | --- | --- |
+| **Taleplerim** | herkes | Talep oluşturma, durum takibi, yöneticiyle yazışma ve kendi biriminin salt-okunur stok seviyeleri |
+| **Genel Özet** | yönetici, görüntüleyici | Kapsamdaki yerleşkelerin KPI'ları, ABC dağılımı, öncelikli sipariş önerileri |
+| **Envanter** | yönetici, görüntüleyici | Karar destek tablosu. *Basit* görünüm Min-Max seviyelerini, *Teknik* görünüm talep tahmini ve güvenlik stokunu gösterir |
+| **Talep Kuyruğu** | yönetici | Sahadan gelen talepler; yanıtlanmamış → aciliyet → eskilik sırasıyla |
+| **Sipariş Takip** | yönetici, görüntüleyici | Kanban panosu: Önerildi → Verildi → Teslim Alındı |
+| **Kök Neden** | yönetici, görüntüleyici | Ishikawa kategorilerine göre olay kaydı ve Pareto analizi |
+| **CSV Analizi** | yönetici, görüntüleyici | Sisteme kayıtlı olmayan bir veri seti üzerinde hızlı analiz (sonuç veritabanına yazılmaz) |
+| **Kullanıcı Onayları** | yönetici | Bekleyen kayıtları onaylama / reddetme |
+| **Stok Girişi** | yönetici | Depoya giriş kaydı; siparişe bağlanırsa o sipariş kapanır |
+| **Katalog & Parametre** | sistem yöneticisi | Kalem kritikliği (VED), maliyetler ve kategori politikaları |
+
+Saha kullanıcısı için analitik ve yönetim sayfaları menüde **hiç görünmez**; adres
+çubuğundan girilse bile kendi portalına yönlendirilir.
 
 ### Kategori politika motoru
 
@@ -222,7 +331,11 @@ otomatik tanınır.
 | Yöntem | Yol | Açıklama |
 | --- | --- | --- |
 | `POST` | `/api/auth/token` | Giriş (OAuth2 password flow) |
-| `GET` | `/api/auth/me` | Oturumdaki kullanıcının profili |
+| `GET` | `/api/auth/me` | Oturumdaki kullanıcının profili ve kapsamı |
+| `GET` | `/api/auth/sites` | **Kimlik doğrulamasız** — kayıt formunun yerleşke listesi |
+| `POST` | `/api/auth/register` | **Kimlik doğrulamasız** — kayıt talebi (hesap `PENDING` açılır) |
+| `GET` ✱ | `/api/auth/users` | Yönetilebilir kullanıcı kayıtları (kapsama göre daraltılır) |
+| `POST` ✱ | `/api/auth/users/{id}/review` | Kaydı onayla / reddet |
 | `GET` | `/api/sites` · `/api/categories` | Yerleşkeler ve kategori politikaları |
 | `GET` | `/api/catalog` | Kalem listesi |
 | `POST` `PATCH` `DELETE` ✱ | `/api/catalog` | Kalem ekle / güncelle / pasifleştir |
@@ -230,7 +343,7 @@ otomatik tanınır.
 | `PUT` ✱ | `/api/parameters/{category}` | Politika güncelle |
 | `GET` | `/api/inventory` | Yerleşke bazlı stok seviyeleri |
 | `GET` | `/api/analysis/catalog` | Çok kategorili analiz (yerleşke filtreli) |
-| `GET` | `/api/analysis/overview` | Tüm yerleşkelerin birleşik özeti |
+| `GET` | `/api/analysis/overview` | Yerleşkelerin birleşik özeti (kapsama göre daraltılır) |
 | `POST` ✱ | `/api/stock-entries` | Stok girişi (sipariş kapatma dahil) |
 | `GET` | `/api/orders` · `/api/orders/board` | Sipariş listesi ve Kanban panosu |
 | `POST` ✱ | `/api/orders/generate` | ROP aşan kalemler için öneri üret |
@@ -238,6 +351,19 @@ otomatik tanınır.
 | `GET` | `/api/events` · `/api/events/pareto` | Olay kayıtları ve Pareto analizi |
 | `POST` ✱ | `/api/events` | Kök neden olayı kaydet |
 | `GET` ✱ | `/api/audit` | Denetim izi |
+
+**Talepler (ticket)** — sahadan gelen malzeme talepleri:
+
+| Yöntem | Yol | Açıklama |
+| --- | --- | --- |
+| `GET` | `/api/tickets` | Görülebilir talepler (kullanıcı yalnızca kendisininkini görür) |
+| `GET` | `/api/tickets/summary` | Kuyruk sağlığı: açık, yanıtsız, kritik, ortalama ilk yanıt |
+| `POST` | `/api/tickets` | Talep aç (yerleşke oturumdan belirlenir, istemciden alınmaz) |
+| `GET` | `/api/tickets/{id}` | Detay ve yazışma (iç notlar yalnızca yöneticilere) |
+| `POST` | `/api/tickets/{id}/messages` | Mesaj ekle (`is_internal` yalnızca yönetici) |
+| `POST` ✱ | `/api/tickets/{id}/resolve` | **İki yanıt yolu:** sipariş üret, ya da gerekçesiyle kapat |
+| `POST` | `/api/tickets/{id}/close` | Kapat (talebi açan kişi de kapatabilir) |
+| `GET` | `/api/tickets/meta/options` | Form seçenekleri ve Türkçe etiketler |
 
 Hesaplama CPU-bağımlı ve senkron olduğundan, rotalar `async` olsa da ağır iş
 `anyio.to_thread.run_sync` ile çalışan iş parçacığına devredilir.
@@ -253,12 +379,14 @@ backend/app/
 ├── schemas.py              Pydantic istek/yanıt sözleşmeleri
 ├── security.py             bcrypt şifre hash'leme + JWT
 ├── api/
-│   ├── deps.py             get_db / get_current_user / require_admin
+│   ├── deps.py             get_db / get_current_user / rol + yerleşke kapsamı
+│   ├── site_view.py        Yerleşke hiyerarşisi dönüşümü (iki rotanın ortak kodu)
 │   ├── routes.py           v1 CSV akışı
-│   ├── routes_auth.py      Giriş ve profil
+│   ├── routes_auth.py      Giriş, kayıt, onay ve profil
 │   ├── routes_catalog.py   Katalog CRUD, kategori parametreleri
 │   ├── routes_inventory.py Stok, analiz, olaylar, denetim izi
-│   └── routes_orders.py    Sipariş iş akışı ve Kanban
+│   ├── routes_orders.py    Sipariş iş akışı ve Kanban
+│   └── routes_tickets.py   Saha talepleri ve iki yanıt yolu
 ├── core/                   ← SAF HESAPLAMA (DB ve web çatısı tanımaz)
 │   ├── enums.py            Paylaşılan alan enumları
 │   ├── weibull.py          MLE fit + koşullu arıza olasılığı
@@ -271,33 +399,49 @@ backend/app/
 │   ├── policy_router.py    Kategori → motor karar tablosu
 │   ├── catalog_pipeline.py Beş motoru tek çıktı sözleşmesine indirger
 │   ├── order_workflow.py   Sipariş durum makinesi
+│   ├── ticket_workflow.py  Talep durum makinesi + kuyruk sıralaması
+│   ├── timeutil.py         Naive-UTC zaman damgası (SQLite ile tutarlılık)
 │   ├── pipeline.py         v1 CSV zinciri
-│   ├── data_generator.py   Sentetik veri (7 kategori, 3 yerleşke)
+│   ├── data_generator.py   Sentetik veri (7 kategori, 18 birim)
 │   └── io_utils.py         CSV/XLSX okuma + şema doğrulama
-├── db/                     SQLAlchemy modelleri, oturum, seed
+├── db/                     SQLAlchemy modelleri (13 tablo), oturum, seed
 ├── repositories/           Veri erişimi (route'lar buradan çağırır)
-└── tests/                  178 test (pytest)
+└── tests/                  258 test (pytest)
 
 frontend/src/
-├── App.tsx                 Router ve sayfa kabuğu
+├── App.tsx                 Router, rol bazlı yönlendirme ve sayfa kabuğu
 ├── api/client.ts           axios istemcisi + hata normalizasyonu
 ├── store/
 │   ├── useAuthStore.ts     Jeton, rol, oturum doğrulama
 │   ├── useCatalogStore.ts  Yerleşke filtresi, analiz, pano, Pareto
+│   ├── useTicketStore.ts   Talep listesi, detay, kuyruk özeti
 │   └── useKdsStore.ts      v1 CSV akışı
 ├── types/index.ts          Backend şemasının TypeScript karşılığı
 ├── lib/                    Türkçe biçimlendirme, rozet eşlemeleri
-├── pages/                  8 sayfa
-└── components/             Kanban, tablolar, grafikler, formlar
+├── pages/                  11 sayfa (giriş, kayıt, portal, pano, yönetim)
+└── components/             Kanban, talep listesi/detayı, tablolar, grafikler, formlar
 ```
+
+Katman kuralı: `db → core`, `api → repositories → core`. `core/` hiçbir şey
+import etmez — ne FastAPI ne SQLAlchemy. Bu sayede hesaplama motoru web çatısı
+veya veritabanı ayağa kaldırılmadan test edilebilir.
 
 ---
 
 ## Bilinen Sınırlamalar (PoC kapsamı)
 
-- **Kimlik doğrulama PoC düzeyinde.** JWT tabanlı, iki rollü. Kurumsal dizin
+- **Kimlik doğrulama PoC düzeyinde.** JWT tabanlı, dört rollü. Kurumsal dizin
   (LDAP/SSO), çok faktörlü doğrulama, jeton iptali ve şifre politikası kapsam dışı.
   Jeton `localStorage`'da tutuluyor; üretimde httpOnly çerez + CSRF koruması önerilir.
+- **Kayıt ve onay akışı PoC düzeyinde.** Kayıt formu açık (kimlik doğrulaması
+  gerektirmez) ve e-posta doğrulaması yapılmaz; kişinin gerçekten o birimde
+  çalıştığı yalnızca onaylayan yöneticinin bilgisine dayanır. Kurumsal dağıtımda
+  kayıt kurum dizininden gelmeli, form yalnızca yetki talebi için kullanılmalıdır.
+  Ayrıca kayıt uç noktasında hız sınırlaması (rate limiting) yok — açık bir uç
+  nokta olarak kötüye kullanıma açıktır.
+- **Talep akışında bildirim yok.** Yeni bir talep açıldığında ya da sonuçlandığında
+  e-posta/SMS gönderilmez; taraflar arayüzü açtığında görür. Kuyruk sıralaması
+  yanıtlanmamış talepleri öne alarak bu eksiği kısmen telafi eder.
 - **Şema göçü aracı yok.** SQLite üzerinde `create_all` + seed kullanılıyor; şema
   değişikliği veritabanının yeniden kurulmasını gerektiriyor. Kurumsal dağıtımda
   PostgreSQL + Alembic gerekir.

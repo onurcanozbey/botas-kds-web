@@ -29,8 +29,14 @@ tutulur (bağlı sermaye), ya da arıza anında yedek bulunmaz (kesinti, SLA ihl
 Sistem daha sonra **yedi envanter kategorisine** genişletildi. Her kategori kendi
 matematiğiyle hesaplanır (bkz. bölüm 5): arızalanan donanım Weibull+EOQ ile,
 bozulabilir gıda Newsvendor+FEFO ile, hayati koruyucu ekipman Min-Max ile, proje
-bazlı inşaat malzemesi MRP ile. Ayrıca kalıcı bir veri katmanı, çoklu yerleşke
-desteği, rol ayrımı ve bir sipariş iş akışı eklendi.
+bazlı inşaat malzemesi MRP ile. Ayrıca kalıcı bir veri katmanı, BOTAŞ'ın gerçek
+**18 biriminden** oluşan hiyerarşik yerleşke yapısı, dört rollü yetkilendirme ve
+bir sipariş iş akışı eklendi.
+
+Son aşamada sisteme **sahadan girdi** yolu açıldı: kullanıcılar kendi birimleri
+için **talep (ticket)** oluşturur, yerleşke yöneticisi bunu ya siparişe dönüştürür
+ya da gerekçesiyle kapatır. Böylece hesaplama motorunun ürettiği "yukarıdan aşağı"
+sipariş önerileriyle sahanın gözlemi aynı kuyrukta buluşur.
 
 > **Önemli:** Projedeki tüm veriler **sentetiktir**. BOTAŞ'a ait gerçek donanım,
 > arıza veya envanter verisi kullanılmamıştır (KVKK ve bilgi güvenliği gereği).
@@ -42,13 +48,15 @@ desteği, rol ayrımı ve bir sipariş iş akışı eklendi.
 
 Proje **iki kez** teslim edildi:
 
-| | 1. sürüm | 2. sürüm | 3. sürüm (güncel) |
-|---|---|---|---|
-| Teknoloji | Tek dosyalık **Streamlit** | **FastAPI + React** | + **SQLAlchemy/SQLite**, JWT |
-| Kapsam | Tek kategori (IT donanımı) | Tek kategori | **7 kategori, 5 motor** |
-| Kalıcılık | Yok | Yok | **Var** (11 tablo) |
-| Test | 8 | 36 | **178** |
-| Durum | **Silindi** (`botas_it_kds/`) | — | Aktif (`botas-kds-web/`) |
+| | 1. sürüm | 2. sürüm | 3. sürüm | 4. sürüm (güncel) |
+|---|---|---|---|---|
+| Teknoloji | Tek dosyalık **Streamlit** | **FastAPI + React** | + **SQLAlchemy/SQLite**, JWT | + kayıt/onay, talep akışı |
+| Kapsam | Tek kategori (IT donanımı) | Tek kategori | **7 kategori, 5 motor** | 7 kategori, 5 motor |
+| Yerleşke | — | — | 3 (temsilî) | **18** (gerçek BOTAŞ birimleri) |
+| Rol | — | — | 2 (yönetici / görüntüleyici) | **4** (+ yerleşke yöneticisi, saha kullanıcısı) |
+| Kalıcılık | Yok | Yok | **Var** (11 tablo) | Var (**13 tablo**) |
+| Test | 8 | 36 | 178 | **258** |
+| Durum | **Silindi** (`botas_it_kds/`) | — | — | Aktif (`botas-kds-web/`) |
 
 İlk sürümde hesaplama mantığı ile arayüz aynı süreçte iç içeydi. Kavram kanıtı için
 yeterliydi ama kurumsal ortama taşınamazdı: her etkileşimde betiğin tamamı baştan
@@ -168,6 +176,10 @@ tahmini, gecikmiş planlı sipariş sayısı) `extras` sözlüğünde taşınır
 - **Sipariş durum makinesi** (`order_workflow.py`): ÖNERİLDİ → VERİLDİ → TESLİM
   ALINDI. Son iki durum uç durumdur. Geçişin yan etkisi (stok delta) durum
   makinesinde *tarif edilir*, uygulaması repository'dedir.
+- **Talep durum makinesi** (`ticket_workflow.py`): AÇIK → İNCELEMEDE →
+  {SİPARİŞ VERİLDİ | ÇÖZÜLDÜ | REDDEDİLDİ} → KAPANDI. ÇÖZÜLDÜ ve REDDEDİLDİ
+  geçişlerinde açıklama zorunludur. Kuyruk sıralaması da burada tanımlıdır:
+  önce yanıtlanmamışlar, sonra aciliyet, sonra eskilik.
 - **Kök neden** (`repositories/events.py`): Ishikawa kategorileri + Pareto; "hayati
   azınlık" tespiti kümülatif %80 eşiğine göre.
 
@@ -194,6 +206,11 @@ veya veritabanı olmadan test edilebilir.
 | TESLİM ALINDI geri alınamaz | Malzeme fiziksel olarak girdi ve stok güncellendi; düzeltme ters stok hareketiyle yapılır |
 | Öneri üretimi **idempotent** | Açık siparişi olan kalem atlanır; yoksa her çalıştırmada yinelenen öneriler birikirdi |
 | Vite proxy `/api` → `:8000` | Geliştirmede aynı origin, CORS devreye girmiyor |
+| Talebin yerleşkesi **oturumdan** belirlenir, istemciden alınmaz | İstemcinin gönderdiği `site_id`'ye güvenmek, kullanıcının başka bir birime talep açmasına izin verirdi |
+| Giriş sekmesi (Yönetici/Kullanıcı) yetkiyi **belirlemez** | Rol sunucudaki hesap kaydından gelir; sekme yalnızca giriş sonrası açılacak sayfayı seçer |
+| `RESOLVED`/`REJECTED` geçişlerinde açıklama **zorunlu** | Gerekçesiz kapatılan talep, kullanıcıyı aynı talebi tekrar açmaya iter |
+| Yerleşke yöneticisi kaydını yalnızca **sistem yöneticisi** onaylar | Aksi halde kayıt formundan herkes kendini yönetici ilan edip sipariş yürütebilirdi |
+| Zaman damgaları **naive UTC** (`core/timeutil.py`) | SQLite saat dilimi bilgisini saklamaz; aware değer yazmak, kayıt yeniden okunduğunda "offset-naive ile offset-aware çıkarılamaz" hatası üretiyordu |
 
 ---
 
@@ -207,31 +224,37 @@ staj/
     │   ├── main.py           FastAPI girişi; açılışta şema + seed
     │   ├── security.py       bcrypt + JWT
     │   ├── schemas.py        Pydantic sözleşmeleri (v1 + v2)
-    │   ├── api/              deps · routes(v1) · auth · catalog · inventory · orders
+    │   ├── api/              deps · site_view · routes(v1) · auth · catalog
+    │   │                     inventory · orders · tickets
     │   ├── core/             ← SAF HESAPLAMA (DB ve web çatısı tanımaz)
     │   │   ├── enums · weibull · eoq · newsvendor · periodic_review · mrp_lite
     │   │   ├── demand_estimators · abc_classification · policy_router
-    │   │   ├── catalog_pipeline · order_workflow · pipeline(v1)
-    │   │   └── data_generator · io_utils
-    │   ├── db/               models(11 tablo) · base · seed
-    │   └── repositories/     catalog · inventory · orders · events · audit
-    ├── backend/tests/        178 test
+    │   │   ├── catalog_pipeline · order_workflow · ticket_workflow · pipeline(v1)
+    │   │   └── data_generator · io_utils · timeutil
+    │   ├── db/               models(13 tablo) · base · seed
+    │   └── repositories/     catalog · inventory · orders · events · audit · tickets
+    ├── backend/tests/        258 test
     ├── frontend/src/
-    │   ├── App.tsx           Router + sayfa kabuğu
-    │   ├── store/            useAuthStore · useCatalogStore · useKdsStore
-    │   ├── pages/            8 sayfa
-    │   ├── components/       Kanban · tablolar · grafikler · formlar · guard
+    │   ├── App.tsx           Router + rol bazlı yönlendirme + sayfa kabuğu
+    │   ├── store/            useAuthStore · useCatalogStore · useTicketStore · useKdsStore
+    │   ├── pages/            11 sayfa
+    │   ├── components/       Kanban · talep listesi/detayı · tablolar · grafikler · guard
     │   └── types/index.ts    Backend şemasının TS karşılığı
     └── docs/                 Rapor + üretim script'leri
 ```
 
 ---
 
-## 7. Veri Modeli (11 tablo)
+## 7. Veri Modeli (13 tablo)
 
 `sites` · `users` · `hardware_catalog` · `category_parameters` · `fleet_cohorts` ·
 `inventory_snapshots` · `demand_observations` · `failure_records` · `orders` ·
-`stockout_events` · `audit_log`
+`stockout_events` · `audit_log` · `tickets` · `ticket_messages`
+
+`sites` kendine yabancı anahtar taşır (`parent_id`) ve üç seviyeli birim
+hiyerarşisini modeller: Genel Müdürlük → Bölge Müdürlüğü → İşletme
+Müdürlüğü/Terminal. `users.site_id` kullanıcıyı bir birime bağlar; kapsam denetimi
+bu alandan türer.
 
 **Önemli şema kararı:** Sahadaki *kurulu cihazlar* (`fleet_cohorts` — Weibull
 talebinin girdisi) ile depodaki *yedek stok* (`inventory_snapshots` — ROP
@@ -248,11 +271,15 @@ SQLite'ta yabancı anahtar kısıtı varsayılan olarak **kapalıdır**; her ba�
 **v1** (kimlik doğrulama yok, geriye uyumluluk için korunuyor): `/api/health`,
 `/api/sample-data`, `/api/upload/{dataset}`, `/api/analyze`, `/api/analyze/export.csv`
 
+**Açık uç noktalar** (kayıt akışı için, JWT gerekmez): `GET /api/auth/sites`,
+`POST /api/auth/register`
+
 **v2** (JWT gerekir, ✱ = yalnızca yönetici):
 
 | Yol | İşlev |
 |---|---|
-| `POST /api/auth/token` · `GET /api/auth/me` | Giriş ve profil |
+| `POST /api/auth/token` · `GET /api/auth/me` | Giriş ve profil/kapsam |
+| `GET✱ /api/auth/users` · `POST✱ /api/auth/users/{id}/review` | Kayıt onayı |
 | `GET /api/sites` · `/api/categories` | Yerleşkeler, kategori politikaları |
 | `GET/POST✱/PATCH✱/DELETE✱ /api/catalog` | Kalem CRUD (silme = pasifleştirme) |
 | `GET /api/parameters` · `PUT✱ /api/parameters/{category}` | Kategori politikaları |
@@ -263,16 +290,28 @@ SQLite'ta yabancı anahtar kısıtı varsayılan olarak **kapalıdır**; her ba�
 | `POST✱ /api/orders/generate` · `/api/orders/{id}/transition` | Öneri üret, durum geçir |
 | `GET /api/events` · `/api/events/pareto` · `POST✱ /api/events` | Kök neden |
 | `GET✱ /api/audit` | Denetim izi |
+| `GET/POST /api/tickets` · `/api/tickets/{id}` · `/messages` | Saha talepleri ve yazışma |
+| `GET /api/tickets/summary` | Kuyruk sağlığı (açık, yanıtsız, kritik, ort. yanıt) |
+| `POST✱ /api/tickets/{id}/resolve` | **İki yanıt yolu:** sipariş üret / gerekçeyle kapat |
+| `POST /api/tickets/{id}/close` | Kapat (talebi açan kişi de kapatabilir) |
+
+**Kapsam çözümü.** `resolve_site_scope()` her istekte kullanıcının rolüne bakar:
+kapsamı sınırlıysa `site_id` daima kendi birimidir (istemci farklı bir değer
+gönderirse `403`); sistem yöneticisi için istediği birim ya da tümü. Genel Özet
+uç noktası yerleşke filtresi almadığından bu daraltmayı kendi içinde yapar —
+aksi halde yerleşke yöneticisi tüm kurumun stok değerini görürdü.
 
 ---
 
 ## 9. Frontend
 
-**8 sayfa:** Genel Özet · Envanter · Sipariş Takip (Kanban) · Kök Neden ·
-CSV Analizi · Stok Girişi✱ · Katalog & Parametre✱ · Giriş
+**11 sayfa:** Giriş · Kayıt · Taleplerim (saha portalı) · Genel Özet · Envanter ·
+Talep Kuyruğu✱ · Sipariş Takip (Kanban) · Kök Neden · CSV Analizi ·
+Kullanıcı Onayları✱ · Stok Girişi✱ · Katalog & Parametre (sistem yöneticisi)
 
-**Üç store:** `useAuthStore` (jeton, rol), `useCatalogStore` (yerleşke filtresi,
-analiz, pano, Pareto), `useKdsStore` (v1 CSV akışı). Hepsi aynı korumaları uygular:
+**Dört store:** `useAuthStore` (jeton, rol), `useCatalogStore` (yerleşke filtresi,
+analiz, pano, Pareto), `useTicketStore` (talep listesi/detayı, kuyruk özeti),
+`useKdsStore` (v1 CSV akışı). Hepsi aynı korumaları uygular:
 
 1. **Debounce** — kaydırıcı sürüklenirken her ara değer için istek atılmaz (450 ms).
 2. **Yarış durumu koruması** — her istek türü için artan sıra numarası; yalnızca en
@@ -285,8 +324,12 @@ sonsuz render döngüsüne yol açar. Ham değer seçilip eşleme `useMemo`'ya a
 (Bu hata bir kez yapıldı, tip denetiminden geçti ve ancak tarayıcıda yakalandı.)
 
 **Rol koruması:** `RequireAuth` kabuğun *dışında* (giriş ekranına yönlendirir),
-`RequireAdmin` kabuğun *içinde* (mesajı navigasyonla birlikte gösterir; aksi halde
-görüntüleyici boş ekranda mahsur kalırdı).
+`RequireAdmin` / `RequireSuperAdmin` kabuğun *içinde* (mesajı navigasyonla birlikte
+gösterir; aksi halde görüntüleyici boş ekranda mahsur kalırdı).
+
+Saha kullanıcısı (USER) farklı ele alınır: yetkisiz bir analitik sayfaya girmeye
+çalıştığında mesaj yerine kendi portalına **yönlendirilir**. Bu rol o sayfalara hiç
+erişemeyeceği için "yetkiniz yok" demek, olmayan bir yetkiyi ima ederdi.
 
 **Envanter tablosunda iki görünüm:** *Basit* (Min-Max: "şu seviyeye düşünce şu
 seviyeye kadar doldur") ve *Teknik* (talep tahmini, güvenlik stoku, politika).
@@ -296,11 +339,17 @@ Depo sorumlusuna z = 1,645 göstermek bilgi değil gürültüdür.
 
 ## 10. Örnek Çıktı (sentetik veri, varsayılan tohum)
 
-- 3 yerleşke × 26 kalem = **78 kalem-yerleşke**, 7 kategori
-- Toplam stok değeri ≈ **3,5 milyon TL**
-- Sipariş eşiği aşan: **38 kalem**, bunlardan **20'si hayati**
-- ABC dağılımı: A 33 kalem / %81 değer · B 22 / %14 · C 23 / %5 (ders kitabı Pareto)
-- Kök neden: 48 olay; hayati azınlık **Yöntem + İnsan** (~%65)
+- 18 birim × 26 kalem kataloğu → **361 kalem-yerleşke** kombinasyonu, 7 kategori
+  (her birim yalnızca kendi tipine uygun kategorileri stoklar; bu yüzden 18×26=468
+  değil 361)
+- Toplam stok değeri ≈ **28,4 milyon TL**
+- Sipariş eşiği aşan: **93 kalem**, bunlardan **56'sı hayati**
+- ABC dağılımı: A 179 kalem / %80,1 değer · B 97 / %15,0 · C 85 / %4,9
+  (ders kitabı Pareto)
+- Kök neden: 48 olay; hayati azınlık **Yöntem (%39,6) + İnsan (%37,5) + Makine
+  (%14,6)** — kümülatif %80 eşiğini üç kategori açıklıyor
+- 5 örnek saha talebi (açık, incelemede, çözülmüş) ile 10 kullanıcı hesabı
+  (2'si onay bekleyen)
 
 **Ucuz-ama-hayati örneği:** Baret birim maliyeti 380 TL olduğu için ABC'de **C**
 sınıfındadır, ama VED'de **Hayati**'dir → sistem en yüksek eylem önceliğine çıkarır.
@@ -349,21 +398,40 @@ npm run dev
 - Testler → `cd backend && venv\Scripts\python -m pytest`
 - Veritabanını sıfırla → `python -m app.db.seed --reset`
 
-**Demo hesapları:** `admin` / `admin123` (yönetici) · `izleyici` / `viewer123`
+**Demo hesapları:**
+
+| Kullanıcı | Şifre | Rol |
+|---|---|---|
+| `admin` | `admin123` | Sistem yöneticisi (tüm birimler) |
+| `ceyhan.admin` | `admin123` | Yerleşke yöneticisi (Petrol İşl. Bölge Md.) |
+| `ceyhan.kullanici` | `kullanici123` | Saha kullanıcısı |
+| `dortyol.kullanici` | `kullanici123` | Saha kullanıcısı (Dörtyol Terminali) |
+| `izleyici` | `viewer123` | Görüntüleyici (salt okunur, tüm birimler) |
 
 ---
 
 ## 13. Doğrulama Durumu
 
-- **178/178 test geçiyor.** Hesaplama motoru (parametre kurtarma, olasılık sınırları,
+- **258/258 test geçiyor.** Hesaplama motoru (parametre kurtarma, olasılık sınırları,
   monotonluk, hafızasızlık, EOQ minimumu, ABC eşikleri, Newsvendor kritik oranı,
   FEFO, MRP offset), kalıcılık (seed bütünlüğü, yabancı anahtar kısıtları,
-  şifre/JWT), API sözleşmesi (rol ayrımı, durum geçişleri, stok girişi yan etkileri,
-  Pareto sıralaması).
+  şifre/JWT), API sözleşmesi (durum geçişleri, stok girişi yan etkileri, Pareto
+  sıralaması) ve **yetki kapsamı** (bir yerleşke yöneticisi başka bir birimin
+  envanterini, taleplerini, kullanıcı kayıtlarını veya genel özetini görebiliyor mu).
 - **TypeScript katı kipte hatasız**; üretim derlemesi başarılı (3 chunk).
-- **Tarayıcıda uçtan uca doğrulandı:** giriş → 38 öneri üretimi → durum geçişi
-  (stok 1,6 → 16,1) → Pareto → rol ayrımı (görüntüleyici okuyor, eylem düğmesi
-  görmüyor). Konsol temiz.
+- **Tarayıcıda uçtan uca doğrulandı:**
+  - Saha kullanıcısı girişi → yalnızca "Taleplerim" menüsü → talep oluşturma
+    (#8, kritik) → kendi biriminin salt-okunur stok listesi.
+  - Yerleşke yöneticisi girişi → talep kuyruğu yalnızca kendi biriminin talepleri →
+    **1. yol:** sipariş üretme (#2 sipariş kaydı doğdu, Kanban'a düştü) →
+    **2. yol:** "sipariş gerekmiyor" (açıklama girilmeden düğme kapalı, girilince
+    çalıştı) → kuyruk göstergeleri tazelendi.
+  - Kayıt → onay bekliyor ekranı → onaysız giriş denemesi doğru mesajla reddedildi →
+    sistem yöneticisi onayladı → aynı hesapla giriş başarılı.
+  - Saha kullanıcısı adres çubuğundan `/genel-ozet`'e gitmeye çalıştı → kendi
+    portalına yönlendirildi.
+  - Yerleşke yöneticisinin Genel Özet'i 18 birim yerine 1 birim gösteriyor
+    (kapsam daraltması). Konsol temiz.
 
 ---
 
@@ -372,6 +440,13 @@ npm run dev
 - **Kimlik doğrulama PoC düzeyinde.** LDAP/SSO, çok faktörlü doğrulama, jeton iptali
   ve şifre politikası yok. Jeton `localStorage`'da tutuluyor; üretimde httpOnly
   çerez + CSRF koruması önerilir.
+- **Kayıt akışı PoC düzeyinde.** Kayıt formu açık (kimlik doğrulaması gerektirmez),
+  e-posta doğrulaması ve hız sınırlaması yok; kişinin gerçekten o birimde çalıştığı
+  yalnızca onaylayan yöneticinin bilgisine dayanır. Kurumsal dağıtımda kayıt kurum
+  dizininden gelmeli, form yalnızca yetki talebi için kullanılmalıdır.
+- **Talep akışında bildirim yok.** Yeni talep açıldığında veya sonuçlandığında
+  e-posta/SMS gönderilmez; taraflar arayüzü açtığında görür. Kuyruk sıralaması
+  yanıtlanmamış talepleri öne alarak bunu kısmen telafi eder.
 - **Şema göçü aracı yok** (Alembic). Şema değişikliği veritabanının yeniden
   kurulmasını gerektirir. Kurumsal dağıtımda PostgreSQL + Alembic.
 - **Geçmiş analiz anlık görüntüsü saklanmıyor**; yalnızca güncel durum ile olay ve
@@ -404,7 +479,7 @@ bileşenleri kapsam dışıdır.
 
 ## 16. Rapor Üretimi
 
-`docs/` altındaki 18 sayfalık rapor **elle yazılmaz**; tüm sayılar ve 8 şekil çalışan
+`docs/` altındaki ~22 sayfalık rapor **elle yazılmaz**; tüm sayılar ve 8 şekil çalışan
 API'ye yapılan gerçek isteklerden üretilir:
 
 ```bash
@@ -428,14 +503,20 @@ yalnızca rapor aracıdır.
 ## 17. Git Geçmişi
 
 ```
-Faz 7     Dokümantasyon ve rapor güncellemesi
-Faz 5-6   Çok sayfalı arayüz, kimlik doğrulama ve yeni sayfalar
-Faz 3-4   Auth, repository katmanı ve v2 uç noktaları
-Faz 2     Kategori politika yönlendiricisi ve katalog zinciri
-Faz 0-1   Kalıcılık katmanı ve çok kategorili hesaplama motorları
-          Bağlam aktarımı için proje özeti
-          Web sürümünün proje raporu ve üretim araçları
-          Streamlit PoC'yi FastAPI + React web mimarisine taşı
+Faz 13     Dokümantasyon ve rapor güncellemesi (organizasyon, roller, talep akışı)
+Faz 11-12  Frontend: iki sekmeli giriş, kayıt, saha portalı, talep kuyruğu,
+           kullanıcı onayları, rol bazlı navigasyon ve kapsam kilidi
+Faz 10     Talep (ticket) sistemi — durum makinesi ve iki yanıt yolu
+Faz 9      Kayıt, onay ve yerleşke kapsam denetimi
+Faz 8      18 birimlik yerleşke hiyerarşisi ve dört rollü yapı
+Faz 7      Dokümantasyon ve rapor güncellemesi
+Faz 5-6    Çok sayfalı arayüz, kimlik doğrulama ve yeni sayfalar
+Faz 3-4    Auth, repository katmanı ve v2 uç noktaları
+Faz 2      Kategori politika yönlendiricisi ve katalog zinciri
+Faz 0-1    Kalıcılık katmanı ve çok kategorili hesaplama motorları
+           Bağlam aktarımı için proje özeti
+           Web sürümünün proje raporu ve üretim araçları
+           Streamlit PoC'yi FastAPI + React web mimarisine taşı
 ```
 
 Depo `botas-kds-web/` klasöründe. `node_modules`, `venv` ve `*.db` `.gitignore` ile

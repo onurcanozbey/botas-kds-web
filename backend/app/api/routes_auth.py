@@ -20,7 +20,6 @@ iptali kapsam dışıdır.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -41,12 +40,14 @@ from ..schemas import (
     PendingUserOut,
     RegisterRequest,
     RegisterResponse,
+    SiteOut,
     TokenResponse,
     UserProfile,
     UserReviewRequest,
 )
 from ..security import create_access_token, hash_password, verify_password
 from .deps import AdminUser, CurrentUser, DbSession
+from .site_view import build_site_list
 
 router = APIRouter(prefix="/api/auth", tags=["kimlik"])
 
@@ -150,6 +151,17 @@ async def read_current_user(user: CurrentUser) -> UserProfile:
 # ---------------------------------------------------------------------------
 # Kayıt
 # ---------------------------------------------------------------------------
+
+@router.get("/sites", response_model=list[SiteOut])
+async def list_sites_for_registration(session: DbSession) -> list[SiteOut]:
+    """Kayıt formunun yerleşke seçicisi için açık liste.
+
+    Kimlik doğrulaması gerektirmez — kayıt olmadan önce kullanıcı kendi
+    yerleşkesini seçebilmeli. Sızan tek bilgi kurumun zaten kamuya açık
+    olan birim listesidir; envanter, kullanıcı veya talep verisi içermez.
+    """
+    return build_site_list(session)
+
 
 @router.post("/register", response_model=RegisterResponse, status_code=status.HTTP_201_CREATED)
 async def register(payload: RegisterRequest, session: DbSession) -> RegisterResponse:

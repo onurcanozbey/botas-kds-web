@@ -83,3 +83,60 @@ export function formatDateTime(value: string | null): string {
     minute: '2-digit',
   })
 }
+
+// ---------------------------------------------------------------------------
+// Talep (ticket) görsel dili
+// ---------------------------------------------------------------------------
+
+/**
+ * Aciliyet rozetleri. Renkler semantik: kritik = kırmızı, düşük = nötr.
+ * Aynı skalayı durum rozetlerinde KULLANMIYORUZ — ikisi farklı eksen.
+ */
+export const URGENCY_BADGE: Record<string, string> = {
+  CRITICAL: 'bg-critical-500 text-white',
+  HIGH: 'bg-critical-50 text-critical-700 ring-1 ring-critical-200',
+  NORMAL: 'bg-slate-100 text-slate-600 ring-1 ring-slate-200',
+  LOW: 'bg-slate-50 text-slate-500 ring-1 ring-slate-200',
+}
+
+/** Durum rozetleri — iş akışındaki konumu gösterir, aciliyeti değil. */
+export const TICKET_STATUS_BADGE: Record<string, string> = {
+  OPEN: 'bg-caution-50 text-caution-700 ring-1 ring-caution-200',
+  IN_REVIEW: 'bg-brand-50 text-brand-700 ring-1 ring-brand-200',
+  ORDERED: 'bg-healthy-50 text-healthy-700 ring-1 ring-healthy-200',
+  RESOLVED: 'bg-healthy-50 text-healthy-700 ring-1 ring-healthy-200',
+  REJECTED: 'bg-slate-100 text-slate-600 ring-1 ring-slate-200',
+  CLOSED: 'bg-slate-100 text-slate-500 ring-1 ring-slate-200',
+}
+
+export const TICKET_TYPE_ICON_HINT: Record<string, string> = {
+  STOCK_SHORTAGE: 'Stok seviyesi düştü veya tükendi',
+  NEW_REQUEST: 'Daha önce bulundurulmayan bir malzeme isteniyor',
+  FAULT_REPORT: 'Bir cihaz arızalandı; yedek parça gerekebilir',
+  QUALITY_ISSUE: 'Gelen malzemede kalite/uygunluk sorunu var',
+}
+
+export const USER_STATUS_BADGE: Record<string, string> = {
+  PENDING: 'bg-caution-50 text-caution-700 ring-1 ring-caution-200',
+  ACTIVE: 'bg-healthy-50 text-healthy-700 ring-1 ring-healthy-200',
+  REJECTED: 'bg-critical-50 text-critical-700 ring-1 ring-critical-200',
+  SUSPENDED: 'bg-slate-100 text-slate-600 ring-1 ring-slate-200',
+}
+
+export const ROLE_BADGE: Record<string, string> = {
+  SUPER_ADMIN: 'bg-brand-600 text-white',
+  SITE_ADMIN: 'bg-brand-100 text-brand-800',
+  USER: 'bg-slate-100 text-slate-700',
+  VIEWER: 'bg-slate-50 text-slate-500',
+}
+
+/**
+ * Saat cinsinden süreyi okunabilir hale getirir: 3,5 → "3,5 saat",
+ * 50 → "2 gün", 0,2 → "12 dakika".
+ */
+export function formatDuration(hours: number | null): string {
+  if (hours === null || Number.isNaN(hours)) return '—'
+  if (hours < 1) return `${Math.round(hours * 60)} dakika`
+  if (hours < 48) return `${hours.toLocaleString('tr-TR', { maximumFractionDigits: 1 })} saat`
+  return `${Math.round(hours / 24)} gün`
+}
