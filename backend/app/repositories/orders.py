@@ -16,15 +16,13 @@ from sqlalchemy.orm import Session
 
 from ..core.enums import OrderStatus
 from ..core.order_workflow import TransitionEffect, transition
+from ..core.timeutil import utcnow
 from ..db.models import HardwareCatalog, Order, Site
 from . import audit, inventory as inventory_repo
 
 #: Henüz kapanmamış (stoğa dönüşmemiş) durumlar.
 OPEN_STATUSES: tuple[str, ...] = (OrderStatus.SUGGESTED.value, OrderStatus.PLACED.value)
 
-
-def _utcnow() -> datetime:
-    return datetime.now(timezone.utc)
 
 
 def list_orders(
@@ -145,7 +143,7 @@ def apply_transition(
     effect = transition(order.status, to_status, order.quantity)
 
     order.status = effect.to_status.value
-    now = _utcnow()
+    now = utcnow()
 
     if effect.to_status is OrderStatus.PLACED:
         order.placed_at = now

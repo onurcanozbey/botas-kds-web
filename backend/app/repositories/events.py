@@ -22,6 +22,7 @@ from ..core.enums import (
     RootCauseCategory,
     label_for,
 )
+from ..core.timeutil import utcnow
 from ..db.models import HardwareCatalog, Site, StockoutEvent
 
 #: Pareto'da "hayati azınlık" sınırı: kümülatif payı bu eşiğe kadar olan
@@ -46,7 +47,7 @@ def list_events(
     if site_id is not None:
         query = query.where(StockoutEvent.site_id == site_id)
     if days is not None:
-        cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+        cutoff = utcnow() - timedelta(days=days)
         query = query.where(StockoutEvent.occurred_at >= cutoff)
     return list(session.execute(query).all())
 
@@ -69,7 +70,7 @@ def create_event(
         category=category,
         event_type=event_type,
         root_cause=root_cause,
-        occurred_at=occurred_at or datetime.now(timezone.utc),
+        occurred_at=occurred_at or utcnow(),
         note=note,
         reported_by=reported_by,
     )
@@ -96,7 +97,7 @@ def pareto(
     if site_id is not None:
         query = query.where(StockoutEvent.site_id == site_id)
     if days is not None:
-        cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+        cutoff = utcnow() - timedelta(days=days)
         query = query.where(StockoutEvent.occurred_at >= cutoff)
 
     counts = dict(session.execute(query).all())

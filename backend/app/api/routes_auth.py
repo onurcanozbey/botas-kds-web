@@ -34,6 +34,7 @@ from ..core.enums import (
     UserStatus,
     label_for,
 )
+from ..core.timeutil import utcnow
 from ..db.models import Site, User
 from ..repositories import audit
 from ..schemas import (
@@ -133,7 +134,7 @@ async def login(
             detail="Bu hesap askıya alınmış.",
         )
 
-    user.last_login_at = datetime.now(timezone.utc)
+    user.last_login_at = utcnow()
     session.commit()
 
     token = create_access_token(user.username, user.role)
@@ -295,7 +296,7 @@ async def review_user(
         UserStatus.ACTIVE.value if payload.approve else UserStatus.REJECTED.value
     )
     target.reviewed_by = admin.username
-    target.reviewed_at = datetime.now(timezone.utc)
+    target.reviewed_at = utcnow()
     target.review_note = payload.note
 
     audit.record(

@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 from ..config import settings
 from ..core import data_generator as gen
 from ..core.enums import UserRole, UserStatus
+from ..core.timeutil import utcnow
 from ..security import hash_password
 from .base import SessionLocal, create_all, drop_all
 from .models import (
@@ -35,12 +36,11 @@ from .models import (
     InventorySnapshot,
     Site,
     StockoutEvent,
+    Ticket,
+    TicketMessage,
     User,
 )
 
-
-def _utcnow() -> datetime:
-    return datetime.now(timezone.utc)
 
 
 def _seed_users(session: Session, sites: dict[str, Site]) -> None:
@@ -141,7 +141,7 @@ def _seed_users(session: Session, sites: dict[str, Site]) -> None:
                 site_id=sites[site_code].id if site_code else None,
                 status=entry["status"].value,
                 reviewed_by="sistem" if entry["status"] is UserStatus.ACTIVE else None,
-                reviewed_at=_utcnow() if entry["status"] is UserStatus.ACTIVE else None,
+                reviewed_at=utcnow() if entry["status"] is UserStatus.ACTIVE else None,
             )
         )
 
@@ -308,6 +308,91 @@ def _seed_events(
         )
 
 
+def _seed_tickets(session: Session, sites: dict[str, Site], items: dict[str, HardwareCatalog]) -> None:
+    """Örnek saha talepleri.
+
+    Yönetici kuyruğunun boş açılmaması ve iki yanıt yolunun (sipariş üret /
+    gerekçeyle kapat) arayüzde denenebilmesi için farklı durumlarda birkaç
+    talep bırakılır.
+    """
+    from datetime import timedelta
+
+    users = {u.username: u for u in session.scalars(select(User)).all()}
+    now = utcnow()
+
+    samples = [
+        {
+            "user": "ceyhan.kullanici", "site": "PIBM", "code": "Baret",
+            "title": "Baret stoğu azaldı",
+            "description": "Saha ekibi için elimizde 5 baret kaldı, yeni personel geliyor.",
+            "type": "STOCK_SHORTAGE", "urgency": "HIGH", "quantity": 40,
+            "age_hours": 26, "status": "OPEN",
+        },
+        {
+            "user": "dortyol.kullanici", "site": "DORTYOL", "code": "Gaz_Maskesi_Filtre",
+            "title": "Gaz maskesi filtresi acil ihtiyaç",
+            "description": "Tank sahasında çalışma var, filtre kalmadı. İş durdu.",
+            "type": "STOCK_SHORTAGE", "urgency": "CRITICAL", "quantity": 60,
+            "age_hours": 5, "status": "OPEN",
+        },
+        {
+            "user": "lng.kullanici", "site": "LNG", "code": "Kamera_CCTV",
+            "title": "Güvenlik kamerası arızalandı",
+            "description": "Kapı 3 kamerası görüntü vermiyor, yedek gerekiyor.",
+            "type": "FAULT_REPORT", "urgency": "NORMAL", "quantity": 2,
+            "age_hours": 50, "status": "IN_REVIEW", "responded": True,
+        },
+        {
+            "user": "ceyhan.kullanici", "site": "PIBM", "code": "Kaynak_Elektrodu",
+            "title": "Kaynak elektrodu talebi",
+            "description": "Boru bakım çalışması için 200 kg elektrot gerekiyor.",
+            "type": "NEW_REQUEST", "urgency": "NORMAL", "quantity": 200,
+            "age_hours": 90, "status": "RESOLVED", "responded": True,
+            "resolution": "Depoda 240 kg mevcut; ambar kaydı güncellendi, sipariş gerekmiyor.",
+        },
+        {
+            "user": "dortyol.kullanici", "site": "DORTYOL", "code": "Yanmaz_Tulum",
+            "title": "Yanmaz tulum bedenleri uyumsuz",
+            "description": "Gelen partide bedenler yanlış; kullanılamıyor.",
+            "type": "QUALITY_ISSUE", "urgency": "LOW", "quantity": 10,
+            "age_hours": 140, "status": "OPEN",
+        },
+    ]
+
+    for entry in samples:
+        author = users.get(entry["user"])
+        if author is None:
+            continue
+
+        created = now - timedelta(hours=entry["age_hours"])
+        ticket = Ticket(
+            site_id=sites[entry["site"]].id,
+            catalog_id=items[entry["code"]].id,
+            created_by_id=author.id,
+            ticket_type=entry["type"],
+            urgency=entry["urgency"],
+            status=entry["status"],
+            title=entry["title"],
+            description=entry["description"],
+            quantity_requested=entry["quantity"],
+            created_at=created,
+            updated_at=created,
+            first_response_at=created + timedelta(hours=4) if entry.get("responded") else None,
+            resolved_at=created + timedelta(hours=8) if entry.get("resolution") else None,
+            resolution_note=entry.get("resolution"),
+        )
+        session.add(ticket)
+        session.flush()
+
+        session.add(
+            TicketMessage(
+                ticket_id=ticket.id,
+                author_id=author.id,
+                body=entry["description"],
+                created_at=created,
+            )
+        )
+
 def is_seeded(session: Session) -> bool:
     """Katalogda kayıt varsa veritabanı doldurulmuş sayılır."""
     return session.scalar(select(HardwareCatalog.id).limit(1)) is not None
@@ -329,6 +414,7 @@ def seed_database(session: Session, *, force: bool = False) -> dict[str, int]:
     _seed_fleet_and_inventory(session, sites, items)
     _seed_demand_and_failures(session, sites, items)
     _seed_events(session, sites, items)
+    _seed_tickets(session, sites, items)
     session.commit()
 
     return {
@@ -341,6 +427,7 @@ def seed_database(session: Session, *, force: bool = False) -> dict[str, int]:
         "users": session.query(User).count(),
         "category_parameters": session.query(CategoryParameter).count(),
         "stockout_events": session.query(StockoutEvent).count(),
+        "tickets": session.query(Ticket).count(),
     }
 
 
@@ -358,7 +445,7 @@ def main() -> None:
     with SessionLocal() as session:
         counts = seed_database(session, force=args.reset)
 
-    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    stamp = utcnow().strftime("%Y-%m-%d %H:%M UTC")
     print(f"Veritabani hazir ({settings.database_url}) - {stamp}")
     for key, value in counts.items():
         print(f"  {key:<22} {value}")

@@ -52,11 +52,9 @@ from ..core.enums import (
     UserRole,
     UserStatus,
 )
+from ..core.timeutil import utcnow
 from .base import Base
 
-
-def _utcnow() -> datetime:
-    return datetime.now(timezone.utc)
 
 
 # ---------------------------------------------------------------------------
@@ -140,7 +138,7 @@ class User(Base):
     review_note: Mapped[str | None] = mapped_column(String(255), default=None)
 
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
 
     site: Mapped["Site | None"] = relationship()
@@ -201,8 +199,8 @@ class HardwareCatalog(Base):
     weibull_scale_lambda: Mapped[float | None] = mapped_column(Float, default=None)
 
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
 
     fleet_cohorts: Mapped[list["FleetCohort"]] = relationship(
         back_populates="catalog_item", cascade="all, delete-orphan"
@@ -238,7 +236,7 @@ class CategoryParameter(Base):
     overage_cost_try: Mapped[float | None] = mapped_column(Float, default=None)
 
     annual_horizon_months: Mapped[float] = mapped_column(Float, default=12.0)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
 
 
 # ---------------------------------------------------------------------------
@@ -286,7 +284,7 @@ class InventorySnapshot(Base):
     quantity_on_hand: Mapped[float] = mapped_column(Float, default=0.0)
     #: FEFO (gıda) için en yakın son kullanma tarihi.
     earliest_expiry: Mapped[datetime | None] = mapped_column(DateTime, default=None)
-    recorded_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+    recorded_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
 
     site: Mapped[Site] = relationship(back_populates="inventory")
     catalog_item: Mapped[HardwareCatalog] = relationship(back_populates="inventory")
@@ -358,7 +356,7 @@ class Order(Base):
     reorder_point_at_creation: Mapped[float | None] = mapped_column(Float, default=None)
     stock_at_creation: Mapped[float | None] = mapped_column(Float, default=None)
 
-    suggested_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    suggested_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     placed_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
     received_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
@@ -390,7 +388,7 @@ class StockoutEvent(Base):
 
     event_type: Mapped[str] = mapped_column(String(16), default=EventType.STOCKOUT.value)
     root_cause: Mapped[str] = mapped_column(String(16), index=True)
-    occurred_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, index=True)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
     note: Mapped[str | None] = mapped_column(Text, default=None)
     reported_by: Mapped[str | None] = mapped_column(String(64), default=None)
 
@@ -459,11 +457,11 @@ class Ticket(Base):
     #: Yöneticinin kapanış açıklaması (kullanıcıya gösterilir).
     resolution_note: Mapped[str | None] = mapped_column(Text, default=None)
 
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
     #: İlk yönetici yanıtının zamanı — yanıt süresi (SLA) ölçümü için.
     first_response_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
 
     site: Mapped[Site] = relationship()
     catalog_item: Mapped[HardwareCatalog | None] = relationship()
@@ -497,7 +495,7 @@ class TicketMessage(Base):
     #: Durum değişikliğiyle birlikte otomatik üretilen sistem mesajı.
     is_system: Mapped[bool] = mapped_column(Boolean, default=False)
 
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
 
     ticket: Mapped[Ticket] = relationship(back_populates="messages")
     author: Mapped[User] = relationship()
@@ -513,7 +511,7 @@ class AuditLog(Base):
     __tablename__ = "audit_log"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, index=True)
+    at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
     username: Mapped[str] = mapped_column(String(64), index=True)
     action: Mapped[str] = mapped_column(String(64), index=True)
     entity_type: Mapped[str] = mapped_column(String(40))

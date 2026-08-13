@@ -758,6 +758,127 @@ class OverviewResponse(BaseModel):
 
 
 # ---------------------------------------------------------------------------
+# Talepler (ticket)
+# ---------------------------------------------------------------------------
+
+TicketTypeLiteral = Literal[
+    "STOCK_SHORTAGE", "NEW_REQUEST", "FAULT_REPORT", "QUALITY_ISSUE"
+]
+TicketUrgencyLiteral = Literal["LOW", "NORMAL", "HIGH", "CRITICAL"]
+TicketStatusLiteral = Literal[
+    "OPEN", "IN_REVIEW", "ORDERED", "RESOLVED", "REJECTED", "CLOSED"
+]
+
+
+class TicketCreate(BaseModel):
+    """Kullanıcının açtığı talep.
+
+    `site_id` gönderilmez: talep her zaman kullanıcının KENDİ yerleşkesine
+    açılır ve sunucu bunu oturumdan belirler. Böylece istemciden gelen bir
+    yerleşke değeri üzerinden kapsam aşımı denemesi mümkün olmaz.
+    """
+
+    title: str = Field(..., min_length=5, max_length=160)
+    ticket_type: TicketTypeLiteral = "STOCK_SHORTAGE"
+    urgency: TicketUrgencyLiteral = "NORMAL"
+    description: str | None = Field(None, max_length=2000)
+
+    #: Katalogdan seçildiyse kalem kimliği.
+    catalog_id: int | None = Field(None, gt=0)
+    #: Katalogda bulunamadıysa kullanıcının yazdığı malzeme adı.
+    item_description: str | None = Field(None, max_length=200)
+    quantity_requested: float | None = Field(None, gt=0)
+
+
+class TicketMessageOut(BaseModel):
+    id: int
+    author_username: str
+    author_name: str
+    author_is_admin: bool
+    body: str
+    is_internal: bool
+    is_system: bool
+    created_at: datetime
+
+
+class TicketMessageCreate(BaseModel):
+    body: str = Field(..., min_length=1, max_length=2000)
+    #: Yalnızca yöneticiler iç not yazabilir; kullanıcıya gösterilmez.
+    is_internal: bool = False
+
+
+class TicketOut(BaseModel):
+    id: int
+    site_id: int
+    site_code: str
+    site_name: str
+
+    catalog_id: int | None
+    item_code: str | None
+    item_name: str | None
+    item_description: str | None
+    category: str | None
+
+    created_by_username: str
+    created_by_name: str
+    assigned_to_name: str | None
+
+    ticket_type: TicketTypeLiteral
+    ticket_type_label: str
+    urgency: TicketUrgencyLiteral
+    urgency_label: str
+    status: TicketStatusLiteral
+    status_label: str
+    #: Bu durumdan gidilebilecek durumlar — arayüz düğmelerini bundan üretir.
+    allowed_transitions: list[str]
+
+    title: str
+    description: str | None
+    quantity_requested: float | None
+
+    order_id: int | None
+    resolution_note: str | None
+
+    created_at: datetime
+    first_response_at: datetime | None
+    resolved_at: datetime | None
+    #: İlk yanıta kadar geçen süre (saat); henüz yanıtlanmadıysa None.
+    response_hours: float | None
+    #: Talebin açık kalma süresi (saat).
+    age_hours: float
+
+    message_count: int
+
+
+class TicketDetail(TicketOut):
+    messages: list[TicketMessageOut]
+
+
+class TicketResolveRequest(BaseModel):
+    """Yöneticinin iki yanıt yolundan birini seçmesi.
+
+    * `to_status = ORDERED` → talepten sipariş üretilir; `order_quantity`
+      verilmezse talep edilen miktar kullanılır.
+    * `to_status = RESOLVED | REJECTED` → sipariş gerekmediği açıklanır;
+      `note` ZORUNLUDUR.
+    """
+
+    to_status: TicketStatusLiteral
+    note: str | None = Field(None, max_length=2000)
+    order_quantity: float | None = Field(None, gt=0)
+
+
+class TicketQueueSummary(BaseModel):
+    """Yönetici kuyruğunun sağlık göstergeleri."""
+
+    open_count: int
+    unanswered_count: int
+    critical_count: int
+    average_response_hours: float | None
+    oldest_open_hours: float | None
+
+
+# ---------------------------------------------------------------------------
 # Denetim izi
 # ---------------------------------------------------------------------------
 
