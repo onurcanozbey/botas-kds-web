@@ -19,10 +19,15 @@ uygulamadan oluşur. İkisi yalnızca HTTP/JSON üzerinden konuşur.
 
 ```
 botas-kds-web/
-├── backend/          Python · FastAPI · hesaplama motoru (REST API)
-├── frontend/         React · Vite · TypeScript · Tailwind CSS (arayüz)
+├── backend/          Python · FastAPI · SQLAlchemy · hesaplama motoru (REST API)
+├── frontend/         React · Vite · TypeScript · Tailwind CSS (çok sayfalı arayüz)
 └── docs/             Proje raporu (Word) ve onu üreten script'ler
 ```
+
+Sistem yedi envanter kategorisini (IT donanımı, PC parçaları, elektronik, gıda,
+mobilya, koruyucu ekipman, inşaat malzemeleri) **beş farklı hesaplama motoruyla**
+yönetir, üç yerleşkeyi ayrı ayrı izler ve hesap sonucunu bir sipariş iş akışına
+bağlar.
 
 Bu ayrım, motorun arayüzden bağımsız olarak test edilebilmesini ve ileride başka bir
 istemcinin (mobil uygulama, Excel eklentisi, zamanlanmış rapor işi) aynı API'yi
@@ -94,6 +99,11 @@ pip install -r requirements.txt
 uvicorn app.main:app --reload --port 8000
 ```
 
+Sunucu ilk açılışta SQLite şemasını kurar ve sentetik veriyi yükler; ayrı bir adım
+gerekmez. Veritabanını sıfırlamak için: `python -m app.db.seed --reset`.
+
+**Demo hesapları:** `admin` / `admin123` (yönetici) · `izleyici` / `viewer123` (görüntüleyici).
+
 Çalıştığında:
 
 - API kökü → <http://localhost:8000>
@@ -122,9 +132,10 @@ cd backend
 venv\Scripts\python -m pytest
 ```
 
-36 test: hesaplama motoru (parametre kurtarma, olasılık sınırları, monotonluk, EOQ
-minimumu, servis seviyesi duyarlılığı) ve API sözleşmesi (uç noktalar, doğrulama
-hataları, CSV dışa aktarım, yükle→analiz turu).
+178 test: hesaplama motoru (parametre kurtarma, olasılık sınırları, monotonluk, EOQ
+minimumu, ABC eşikleri, Newsvendor kritik oranı, FEFO, MRP planı), kalıcılık şeması
+(seed bütünlüğü, yabancı anahtar kısıtları, şifre/JWT) ve API sözleşmesi (rol ayrımı,
+sipariş durum geçişleri, stok girişi yan etkileri, Pareto sıralaması).
 
 ### 4. Proje raporu (isteğe bağlı)
 
@@ -136,12 +147,33 @@ tüm sayılar ve grafikler çalışan API'nin gerçek çıktısından okunur. Ay
 
 ## Kullanım Akışı
 
-1. **Veri Girdisi** — Sentetik demo verisi üretin (tohum değeri sonuçları tekrarlanabilir
-   kılar) veya kendi CSV/XLSX dosyalarınızı sürükleyip bırakın.
-2. **Parametreler** — Servis seviyesi ve talep ufkunu ayarlayın. Kaydırıcıyı bıraktığınız
-   anda tüm panel **sayfa yenilenmeden** kendiliğinden güncellenir.
-3. **Çıktı** — KPI kartları, sipariş uyarıları, karar destek tablosu, risk eğrileri, EOQ
-   maliyet dengesi ve filo yaş kohortu analizi. Sonuçlar CSV olarak indirilebilir.
+Giriş yaptıktan sonra üst şeritteki **yerleşke seçicisi** tüm sayfaları filtreler.
+
+| Sayfa | İşlevi |
+| --- | --- |
+| **Genel Özet** | Tüm yerleşkelerin birleşik KPI'ları, ABC dağılımı, öncelikli sipariş önerileri |
+| **Envanter** | Karar destek tablosu. *Basit* görünüm Min-Max seviyelerini, *Teknik* görünüm talep tahmini ve güvenlik stokunu gösterir |
+| **Sipariş Takip** | Kanban panosu: Önerildi → Verildi → Teslim Alındı |
+| **Kök Neden** | Ishikawa kategorilerine göre olay kaydı ve Pareto analizi |
+| **CSV Analizi** | Sisteme kayıtlı olmayan bir veri seti üzerinde hızlı analiz (sonuç veritabanına yazılmaz) |
+| **Stok Girişi** *(yönetici)* | Depoya giriş kaydı; siparişe bağlanırsa o sipariş kapanır |
+| **Katalog & Parametre** *(yönetici)* | Kalem kritikliği (VED), maliyetler ve kategori politikaları |
+
+### Kategori politika motoru
+
+Her kategori kendi matematiğiyle hesaplanır; sistem kalemin kategorisine bakarak
+doğru motoru otomatik seçer:
+
+| Kategori | Motor | Gerekçe |
+| --- | --- | --- |
+| IT donanımı · PC parçaları · elektronik | Weibull + EOQ | Talep bir arıza sürecidir; cihaz yaşlandıkça değişir |
+| Gıda | Newsvendor + FEFO | Elde kalan stok değersizleşir; raf ömrü kısıtı sık ve küçük sipariş gerektirir |
+| Mobilya | EOQ + periyodik gözden geçirme | Yavaş devir; sürekli izlemenin idari maliyeti faydasından yüksek |
+| Koruyucu ekipman (PPE) | Min-Max, %99 servis seviyesi | Ucuz ama yokluğu operasyonu durdurur; bulunabilirlik maliyetin önünde |
+| İnşaat malzemeleri | Proje bazlı MRP | Düzensiz (patlamalı) talep; ortalama hiçbir ayda gerçekleşmez |
+
+Bir kalem **VED sınıflandırmasında Hayati** ise ve kategorisi EOQ tabanlıysa,
+politikası otomatik olarak Min-Max'a yükseltilir.
 
 ### Veri formatı
 
@@ -175,90 +207,125 @@ otomatik tanınır.
 
 ## API Uç Noktaları
 
-| Yöntem | Yol                        | Açıklama                                          |
-| ------ | -------------------------- | ------------------------------------------------- |
-| `GET`  | `/api/health`              | Sunucu ayakta mı                                  |
-| `GET`  | `/api/hardware-profiles`   | Sentetik veri profilleri (referans)               |
-| `POST` | `/api/sample-data`         | Sentetik arıza geçmişi + filo envanteri üretir    |
-| `POST` | `/api/upload/{dataset}`    | CSV/XLSX yükler ve doğrular                       |
-| `POST` | `/api/analyze`             | Weibull + EOQ zinciri; tüm dashboard verisi       |
-| `POST` | `/api/analyze/export.csv`  | Sonuç tablosunu CSV olarak indirir                |
+**v1 — CSV tabanlı analiz** (kimlik doğrulama gerektirmez, geriye uyumluluk için korunuyor):
+
+| Yöntem | Yol | Açıklama |
+| --- | --- | --- |
+| `GET` | `/api/health` | Sunucu ayakta mı |
+| `POST` | `/api/sample-data` | Sentetik arıza geçmişi + filo envanteri üretir |
+| `POST` | `/api/upload/{dataset}` | CSV/XLSX yükler ve doğrular |
+| `POST` | `/api/analyze` | Weibull + EOQ zinciri |
+| `POST` | `/api/analyze/export.csv` | Sonuç tablosunu CSV olarak indirir |
+
+**v2 — kalıcılık destekli** (JWT gerektirir; ✱ yalnızca yönetici):
+
+| Yöntem | Yol | Açıklama |
+| --- | --- | --- |
+| `POST` | `/api/auth/token` | Giriş (OAuth2 password flow) |
+| `GET` | `/api/auth/me` | Oturumdaki kullanıcının profili |
+| `GET` | `/api/sites` · `/api/categories` | Yerleşkeler ve kategori politikaları |
+| `GET` | `/api/catalog` | Kalem listesi |
+| `POST` `PATCH` `DELETE` ✱ | `/api/catalog` | Kalem ekle / güncelle / pasifleştir |
+| `GET` | `/api/parameters` | Kategori parametreleri |
+| `PUT` ✱ | `/api/parameters/{category}` | Politika güncelle |
+| `GET` | `/api/inventory` | Yerleşke bazlı stok seviyeleri |
+| `GET` | `/api/analysis/catalog` | Çok kategorili analiz (yerleşke filtreli) |
+| `GET` | `/api/analysis/overview` | Tüm yerleşkelerin birleşik özeti |
+| `POST` ✱ | `/api/stock-entries` | Stok girişi (sipariş kapatma dahil) |
+| `GET` | `/api/orders` · `/api/orders/board` | Sipariş listesi ve Kanban panosu |
+| `POST` ✱ | `/api/orders/generate` | ROP aşan kalemler için öneri üret |
+| `POST` ✱ | `/api/orders/{id}/transition` | Durum geçişi |
+| `GET` | `/api/events` · `/api/events/pareto` | Olay kayıtları ve Pareto analizi |
+| `POST` ✱ | `/api/events` | Kök neden olayı kaydet |
+| `GET` ✱ | `/api/audit` | Denetim izi |
 
 Hesaplama CPU-bağımlı ve senkron olduğundan, rotalar `async` olsa da ağır iş
-`anyio.to_thread.run_sync` ile çalışan iş parçacığına devredilir; tek bir ağır analiz
-diğer isteklerin yanıtlanmasını geciktirmez.
+`anyio.to_thread.run_sync` ile çalışan iş parçacığına devredilir.
 
 ---
 
 ## Proje Yapısı
 
 ```
-backend/
-├── app/
-│   ├── main.py                 FastAPI giriş noktası + CORS
-│   ├── config.py               Ortam değişkeni tabanlı ayarlar
-│   ├── schemas.py              Pydantic istek/yanıt sözleşmeleri
-│   ├── api/routes.py           Uç noktalar
-│   └── core/
-│       ├── weibull.py          Aşama 1: MLE fit + koşullu arıza olasılığı
-│       ├── eoq.py              Aşama 2: EOQ + Güvenlik Stoku + ROP
-│       ├── pipeline.py         İki aşamayı birleştiren zincir + KPI
-│       ├── data_generator.py   Sentetik veri üretimi
-│       └── io_utils.py         CSV/XLSX okuma + şema doğrulama
-├── tests/                      36 test (pytest)
-└── data/                       Örnek CSV dosyaları
+backend/app/
+├── main.py                 FastAPI giriş noktası; açılışta şema + seed
+├── config.py               Ortam değişkeni tabanlı ayarlar (DB, JWT)
+├── schemas.py              Pydantic istek/yanıt sözleşmeleri
+├── security.py             bcrypt şifre hash'leme + JWT
+├── api/
+│   ├── deps.py             get_db / get_current_user / require_admin
+│   ├── routes.py           v1 CSV akışı
+│   ├── routes_auth.py      Giriş ve profil
+│   ├── routes_catalog.py   Katalog CRUD, kategori parametreleri
+│   ├── routes_inventory.py Stok, analiz, olaylar, denetim izi
+│   └── routes_orders.py    Sipariş iş akışı ve Kanban
+├── core/                   ← SAF HESAPLAMA (DB ve web çatısı tanımaz)
+│   ├── enums.py            Paylaşılan alan enumları
+│   ├── weibull.py          MLE fit + koşullu arıza olasılığı
+│   ├── eoq.py              EOQ + birleşik güvenlik stoku + Min/Max
+│   ├── newsvendor.py       Kritik oran + FEFO çıkış planı
+│   ├── periodic_review.py  P-sistemi ve Min-Max
+│   ├── mrp_lite.py         Proje bazlı planlı sipariş
+│   ├── demand_estimators.py Weibull ⟷ zaman serisi ortak arayüz
+│   ├── abc_classification.py ABC + VED öncelik matrisi
+│   ├── policy_router.py    Kategori → motor karar tablosu
+│   ├── catalog_pipeline.py Beş motoru tek çıktı sözleşmesine indirger
+│   ├── order_workflow.py   Sipariş durum makinesi
+│   ├── pipeline.py         v1 CSV zinciri
+│   ├── data_generator.py   Sentetik veri (7 kategori, 3 yerleşke)
+│   └── io_utils.py         CSV/XLSX okuma + şema doğrulama
+├── db/                     SQLAlchemy modelleri, oturum, seed
+├── repositories/           Veri erişimi (route'lar buradan çağırır)
+└── tests/                  178 test (pytest)
 
 frontend/src/
-├── App.tsx
-├── api/client.ts               axios istemcisi + hata normalizasyonu
-├── store/useKdsStore.ts        Zustand global durum + otomatik yeniden hesap
-├── types/index.ts              Backend şemasının TypeScript karşılığı
-├── lib/format.ts               Türkçe sayı biçimlendirme + durum eşlemesi
-└── components/
-    ├── Dashboard.tsx           Ana kapsayıcı (3 adımlı akış)
-    ├── Header.tsx              Başlık + bağlantı durumu rozeti
-    ├── DataUploader.tsx        Sürükle-bırak dosya yükleme + demo veri
-    ├── ParameterPanel.tsx      Servis seviyesi / ufuk kaydırıcıları
-    ├── KpiCards.tsx            Özet metrik kartları
-    ├── AlertsPanel.tsx         Sipariş uyarıları
-    ├── ResultsTable.tsx        Sıralanabilir karar destek tablosu
-    ├── HazardCurveChart.tsx    Weibull risk / güvenilirlik eğrileri
-    ├── EoqCostChart.tsx        EOQ maliyet dengesi
-    ├── CohortChart.tsx         Filo yaş kohortu analizi
-    └── ui.tsx                  Paylaşılan arayüz parçaları
+├── App.tsx                 Router ve sayfa kabuğu
+├── api/client.ts           axios istemcisi + hata normalizasyonu
+├── store/
+│   ├── useAuthStore.ts     Jeton, rol, oturum doğrulama
+│   ├── useCatalogStore.ts  Yerleşke filtresi, analiz, pano, Pareto
+│   └── useKdsStore.ts      v1 CSV akışı
+├── types/index.ts          Backend şemasının TypeScript karşılığı
+├── lib/                    Türkçe biçimlendirme, rozet eşlemeleri
+├── pages/                  8 sayfa
+└── components/             Kanban, tablolar, grafikler, formlar
 ```
 
 ---
 
-## Streamlit Sürümüne Göre Değişenler
+## Bilinen Sınırlamalar (PoC kapsamı)
 
-Bu proje, `botas_it_kds/` altındaki tek dosyalık Streamlit uygulamasının profesyonel web
-teknolojileriyle yeniden yazılmış halidir. Hesaplama metodolojisi korunmuş, mimari ve
-arayüz katmanı değişmiştir:
-
-| Konu             | Streamlit sürümü                        | Bu sürüm                                              |
-| ---------------- | --------------------------------------- | ----------------------------------------------------- |
-| Mimari           | Tek süreç, arayüz ve hesap iç içe       | Ayrık REST API + SPA istemci                           |
-| Grafikler        | Sunucuda matplotlib PNG                 | Tarayıcıda etkileşimli recharts                        |
-| Güncelleme       | Her etkileşimde betiğin tümü yeniden çalışır | Yalnızca değişen bileşen yeniden render edilir     |
-| Hesap tetikleme  | "Hesapla" düğmesi                       | Parametre değişince gecikmeli otomatik yeniden hesap   |
-| Stok durumu      | İkili (yeterli / tetiklenmeli)          | Üçlü (REORDER / WARNING / OK) — renk kodlu             |
-| Veri doğrulama   | Dosya okunurken çöker                   | Şema denetimi + okunabilir Türkçe hata mesajları        |
-| Tip güvenliği    | Yok                                     | Pydantic (sunucu) + TypeScript (istemci)               |
-| Test             | 8 test                                  | 36 test (motor + API sözleşmesi)                       |
-
-Ek olarak: filo yaş kohortu analizi grafiği, güvenilirlik (sağkalım) eğrisi görünümü,
-sıralanabilir sonuç tablosu, kohort detayı CSV dışa aktarımı ve backend bağlantı durumu
-göstergesi eklenmiştir.
+- **Kimlik doğrulama PoC düzeyinde.** JWT tabanlı, iki rollü. Kurumsal dizin
+  (LDAP/SSO), çok faktörlü doğrulama, jeton iptali ve şifre politikası kapsam dışı.
+  Jeton `localStorage`'da tutuluyor; üretimde httpOnly çerez + CSRF koruması önerilir.
+- **Şema göçü aracı yok.** SQLite üzerinde `create_all` + seed kullanılıyor; şema
+  değişikliği veritabanının yeniden kurulmasını gerektiriyor. Kurumsal dağıtımda
+  PostgreSQL + Alembic gerekir.
+- **Geçmiş analiz anlık görüntüsü saklanmıyor**; yalnızca güncel durum ile olay ve
+  denetim kayıtları tutuluyor. Dönemsel karşılaştırma için analiz çıktısının da
+  versiyonlanması gerekir.
+- **MRP tek seviyeli**: ürün ağacı (BOM) patlatma ve kapasite planlama yok; proje
+  ihtiyaçları dışarıdan verilmeli.
+- Weibull parametreleri kalem başına tek dağılımla modelleniyor; üretici/model
+  bazında ayrıştırma yapılmadı.
+- Kohortların zamanla yaşlanması tek periyotluk ufuklar için hesaplanıyor; çok
+  periyotlu Monte Carlo simülasyonu ileri geliştirme.
+- **Tüm veriler sentetik.** Gerçek veriyle kullanılmadan önce `data_generator.py`
+  içindeki parametreler gerçek CMMS/bakım kayıtlarıyla değiştirilmeli ve Weibull
+  uyumu (goodness-of-fit) yeniden doğrulanmalı.
 
 ---
 
-## Sınırlamalar (PoC kapsamı)
+## "Just in Time" Üzerine Bir Not
 
-- Weibull parametreleri donanım türü başına tek bir dağılımla modellenir; üretici/model
-  bazında ayrıştırma yapılmamıştır.
-- Kohortların zamanla yaşlanması (renewal/aging) tek periyotluk ufuklar için hesaplanır;
-  çok periyotlu Monte Carlo simülasyonu ileri bir geliştirme olarak önerilir.
-- Gerçek veriyle kullanılmadan önce `data_generator.py` içindeki sentetik parametrelerin
-  gerçek bakım/CMMS kayıtlarıyla değiştirilmesi ve Weibull uyumunun (goodness-of-fit)
-  yeniden doğrulanması gerekir.
+Bu sistem literal anlamda bir JIT (tam zamanında) üretim sistemi kurmaz. Terim
+yalnızca iki bağlamda kullanılıyor:
+
+1. **Yeniden sipariş noktasının sürekli-gözden-geçirme tetikleme mantığı** — stok
+   eşiğe indiği anda sipariş açılır, sabit takvim beklenmez.
+2. **Gıda gibi bozulabilir kategorilerde sık ve küçük sipariş politikası** — bu bir
+   JIT iddiası değil, raf ömrü kısıtının doğal sonucu olarak stok devir hızının
+   yüksek tutulmasıdır.
+
+Tedarikçi entegrasyonu, çekme sistemi (kanban kartı) veya sıfır stok hedefi gibi
+JIT bileşenleri kapsam dışıdır.

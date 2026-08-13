@@ -558,6 +558,81 @@ def relativedelta_months(n: int) -> timedelta:
     return timedelta(days=round(n * 30.44))
 
 
+#: Kök neden dağılımı. Gerçek kurumlarda süreç/yöntem kaynaklı sorunlar
+#: baskın olma eğilimindedir; ağırlıklar Pareto deseninin ortaya çıkacağı
+#: şekilde seçildi (hepsi eşit olsaydı Pareto analizi bir şey söylemezdi).
+#
+#: Dağılım bilinçli olarak BASIK DEĞİL, çarpıktır: iki-üç neden olayların
+#: yaklaşık %80'ini açıklamalı. Ağırlıklar birbirine yakın olsaydı Pareto
+#: analizi "hayati azınlık" diye bir grup bulamaz ve yöntem hiçbir şey
+#: göstermezdi.
+ROOT_CAUSE_WEIGHTS: dict[str, float] = {
+    "YONTEM": 0.42,   # hatalı sipariş noktası, eksik prosedür
+    "INSAN": 0.28,    # geç bildirim, eğitim eksikliği
+    "MALZEME": 0.14,  # tedarikçi kalitesi, hatalı parti
+    "MAKINE": 0.10,   # depo/soğutma arızası
+    "OLCUM": 0.06,    # yanlış sayım, kayıt gecikmesi
+}
+
+EVENT_TYPE_WEIGHTS: dict[str, float] = {
+    "STOCKOUT": 0.55,
+    "DELAY": 0.28,
+    "QUALITY": 0.10,
+    "EXPIRY": 0.07,
+}
+
+
+def generate_stockout_events(
+    n_events: int = 48, months_back: int = 12, seed: int = 17
+) -> list[dict]:
+    """Sentetik stoksuz kalma / gecikme olayları üretir.
+
+    Kök neden dağılımı bilinçli olarak dengesizdir; Pareto analizinin
+    "hayati azınlık" tespitini gösterebilmesi için bir veya iki kategorinin
+    baskın olması gerekir.
+
+    Raf ömrü aşımı (EXPIRY) yalnızca bozulabilir kalemlerde, kalite reddi
+    (QUALITY) ise yalnızca satın alınan fiziksel malzemede anlamlıdır;
+    olay tipi kaleme göre kısıtlanır.
+    """
+    rng = np.random.default_rng(seed)
+    perishable = {c["code"] for c in CATALOG if c.get("shelf_life_days")}
+
+    causes = list(ROOT_CAUSE_WEIGHTS)
+    cause_p = np.array(list(ROOT_CAUSE_WEIGHTS.values()))
+    cause_p = cause_p / cause_p.sum()
+
+    types = list(EVENT_TYPE_WEIGHTS)
+    type_p = np.array(list(EVENT_TYPE_WEIGHTS.values()))
+    type_p = type_p / type_p.sum()
+
+    today = datetime(2026, 8, 13)
+    rows: list[dict] = []
+
+    for _ in range(n_events):
+        entry = CATALOG[int(rng.integers(0, len(CATALOG)))]
+        site = SITES[int(rng.integers(0, len(SITES)))]
+
+        event_type = str(rng.choice(types, p=type_p))
+        if event_type == "EXPIRY" and entry["code"] not in perishable:
+            # Bozulmayan bir kalemde raf ömrü aşımı olamaz.
+            event_type = "STOCKOUT"
+
+        days_ago = int(rng.integers(0, months_back * 30))
+        rows.append(
+            {
+                "site_code": site["code"],
+                "code": entry["code"],
+                "category": entry["category"],
+                "event_type": event_type,
+                "root_cause": str(rng.choice(causes, p=cause_p)),
+                "occurred_at": today - timedelta(days=days_ago),
+            }
+        )
+
+    return rows
+
+
 def generate_failure_history_for_catalog(
     n_samples_per_type: int = 250, seed: int = 42
 ) -> list[dict]:

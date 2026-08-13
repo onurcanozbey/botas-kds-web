@@ -37,6 +37,12 @@ const base = data.base;
 const high = data.high_service_level;
 const focusType = data.focus_hardware_type;
 
+// v2 (kalıcılık destekli) veriler
+const categories = data.categories || [];
+const overview = data.overview || null;
+const pareto = data.pareto || null;
+const decisions = data.decision_sample || [];
+
 const rowsByType = Object.fromEntries(base.results.map((r) => [r.hardware_type, r]));
 const highByType = Object.fromEntries(high.results.map((r) => [r.hardware_type, r]));
 const focus = rowsByType[focusType];
@@ -303,7 +309,9 @@ const section1 = [
       "arayüzden bağımsız olarak başka bir istemci tarafından kullanılamıyordu.",
   ),
   p(
-    "Bu rapor, sistemin profesyonel web teknolojileriyle yeniden yazılmış halini belgeler. " +
+    "Bu rapor, sistemin profesyonel web teknolojileriyle yeniden yazılmış ve ardından kalıcı " +
+      "bir veri katmanı, çok kategorili politika motoru ve sipariş iş akışıyla genişletilmiş " +
+      "halini belgeler. " +
       "İstatistiksel metodoloji birebir korunmuş, mimari ve sunum katmanı baştan kurgulanmıştır. " +
       "Metodolojinin ayrıntılı gerekçeleri ilk raporda yer aldığından, burada özet olarak verilmiş; " +
       "ağırlık mimari, uygulama ve doğrulama tarafına kaydırılmıştır.",
@@ -638,12 +646,283 @@ const section5 = [
 // ---------------------------------------------------------------------------
 // 6. Doğrulama
 // ---------------------------------------------------------------------------
-const section6 = [
-  h1("6. Doğrulama ve Test"),
-  h2("6.1 Otomatik Test Paketi"),
+// ---------------------------------------------------------------------------
+// 6. Kalıcılık, çok kategorili genişleme ve iş akışı
+// ---------------------------------------------------------------------------
+
+const policyRows = categories.map((c) => [
+  c.label,
+  String(c.item_count),
+  c.policy_label,
+  c.review_policy_label.replace(/\s*\(.*\)/, ""),
+]);
+
+const abcRows = overview
+  ? ["A", "B", "C"].map((cls) => {
+      const bucket = overview.abc_distribution[cls];
+      return [
+        `${cls} sınıfı`,
+        String(bucket.item_count),
+        "%" + nf(bucket.item_share * 100, 1),
+        money(bucket.value),
+        "%" + nf(bucket.value_share * 100, 1),
+      ];
+    })
+  : [];
+
+const siteRows = overview
+  ? overview.sites.map((s) => [
+      s.site_name,
+      String(s.item_count),
+      money(s.stock_value_try),
+      String(s.reorder_triggered_count),
+      String(s.vital_at_risk_count),
+    ])
+  : [];
+
+const paretoRows = pareto
+  ? pareto.bars.map((b) => [
+      b.label,
+      String(b.count),
+      "%" + nf(b.share * 100, 1),
+      "%" + nf(b.cumulative_share * 100, 1),
+      pareto.vital_few.includes(b.root_cause) ? "Hayati azınlık" : "—",
+    ])
+  : [];
+
+/**
+ * Ucuz ama hayati kalem örneği — ABC/VED gerekçesini somutlaştırır.
+ *
+ * Aranan desen: parasal olarak önemsiz (ABC'de C) ama yokluğu işi durduran
+ * (VED'de Hayati) bir kalem. En düşük birim maliyetli olanı seçiyoruz ki
+ * argüman en keskin haliyle görünsün.
+ */
+const cheapVital = decisions
+  .filter(
+    (d) =>
+      d.criticality_class === "VITAL" &&
+      d.abc_class === "C" &&
+      Number(d.unit_cost_try) > 0,
+  )
+  .sort((a, b) => a.unit_cost_try - b.unit_cost_try)[0];
+
+const section5b = [
+  h1("6. Kalıcılık, Çok Kategorili Genişleme ve İş Akışı"),
   p(
-    "Sistem 36 otomatik testle doğrulanmaktadır (önceki sürümde 8 test vardı). Testler iki gruba " +
-      "ayrılır: hesaplama motorunun matematiksel doğruluğu ve API'nin arayüzle olan sözleşmesi.",
+    "Bölüm 5'e kadar anlatılan sistem, her çalıştırmada veriyi yeniden yükleyip "
+      + "hesaplayan durumsuz (stateless) bir motordu. Bu bölüm, sistemin kalıcı bir "
+      + "veri katmanı kazanmasını, tek kategoriden yedi kategoriye genişlemesini ve "
+      + "hesap sonucunun bir SİPARİŞ İŞ AKIŞINA bağlanmasını belgeler. Kavram kanıtını "
+      + "kurumsal ortama taşınabilir kılan adım budur: bir KDS, yalnızca sayı üreten "
+      + "değil, üretilen sayının ne yapıldığını da izleyen bir sistemdir.",
+  ),
+  h2("6.1 Kalıcılık Katmanı"),
+  p(
+    "SQLAlchemy üzerinden SQLite tabanlı, on bir tablodan oluşan bir şema eklendi: "
+      + "yerleşkeler, kullanıcılar, katalog, kategori parametreleri, filo yaş kohortları, "
+      + "stok seviyeleri, geçmiş tüketim, arıza kayıtları, siparişler, olay kayıtları ve "
+      + "denetim izi. Veri erişimi ayrı bir repository katmanında toplandı; hesaplama "
+      + "motoru (app/core) veritabanını tanımaz ve saflığını korur.",
+  ),
+  calloutBox(
+    "Şema kararı:",
+    "Önceki CSV sözleşmesinde sahadaki cihazlar ile depodaki yedekler aynı satırda "
+      + "karışıktı. Şemada bunlar ayrıldı: fleet_cohorts kurulu tabanın yaş dağılımını "
+      + "(Weibull talebinin girdisi), inventory_snapshots ise depodaki yedek stoğu "
+      + "(yeniden sipariş noktası karşılaştırmasının girdisi) tutar. İkisi farklı "
+      + "sorulara cevap verdiği için aynı tabloda durmamalıydı.",
+  ),
+  spacer(160),
+  h2("6.2 Kategori Politika Motoru"),
+  p(
+    "Envanter kalemlerinin hepsi aynı matematikle yönetilemez. Bir sunucu diski ile bir "
+      + "kilo domates ya da bir baret arasındaki fark, parametre farkı değil MODEL farkıdır: "
+      + "disk arızalanır, domates bozulur, baret tükenir ve yokluğu işi durdurur, boru "
+      + "segmanı ise projeyle gelir. Sistem, kalemin kategorisine bakarak beş hesaplama "
+      + "motorundan doğru olanı otomatik seçer.",
+  ),
+  image("fig5_politika_matrisi.png", 620, 293),
+  caption("Şekil 5 — Kategori ile hesaplama motoru eşlemesi"),
+  makeTable(
+    ["Kategori", "Kalem", "Hesaplama motoru", "Gözden geçirme"],
+    policyRows,
+    [2500, 900, 3560, 2400],
+    { align: ["l", "r", "l", "l"], fontSize: 16 },
+  ),
+  spacer(200),
+  rich(
+    ["Newsvendor (Gıda). ", true],
+    "Bozulabilir kalemde EOQ yanlış araçtır: elde kalan stok değersizleşir. Tek dönemlik "
+      + "karar, stoksuz kalma maliyeti (Cu) ile atık maliyetini (Co) dengeler; kritik oran "
+      + "Cu/(Cu+Co) optimum hizmet seviyesini verir. Çıkışlar son kullanma tarihine göre "
+      + "(FEFO) planlanır.",
+  ),
+  rich(
+    ["Min-Max (Koruyucu Ekipman). ", true],
+    "Birim maliyeti düşük ama yokluğu operasyonu durduran kalemlerde maliyet "
+      + "optimizasyonu ikincil kalır. Hedef servis seviyesi %99'a çekilir ve üst sınır "
+      + "ekonomik sipariş miktarından değil kapsama süresinden türetilir.",
+  ),
+  rich(
+    ["MRP-lite (İnşaat Malzemeleri). ", true],
+    "Proje bazlı talep düzensiz ve patlamalıdır: ayların çoğu sıfıra yakın, proje "
+      + "aylarında ani yükseliş. Ortalama aylık talep hiçbir ayda gerçekleşmez. Bu yüzden "
+      + "talep tahmin edilmez, bilinen proje takviminden türetilir ve tedarik süresi kadar "
+      + "geriye kaydırılarak sipariş tarihi bulunur. Proje planı yoksa ortalama yerine "
+      + "yüksek yüzdelik dilim kullanılır.",
+  ),
+  calloutBox(
+    "Kritiklik önceliği:",
+    "Bir kalem VED sınıflandırmasında Hayati ise ve kategorisi doğal olarak maliyet "
+      + "optimizasyonu yapıyorsa, politikası Min-Max'a yükseltilir. Bu yükseltme gıda ve "
+      + "inşaat kategorilerinde UYGULANMAZ: orada kısıt maliyet değil, raf ömrü veya proje "
+      + "takvimidir.",
+  ),
+  new Paragraph({ children: [new PageBreak()] }),
+  h2("6.3 ABC ve VED Sınıflandırması"),
+  p(
+    "İki eksen birlikte okunur. ABC kalemleri PARASAL önemine göre ayırır: yıllık kullanım "
+      + "değeri (talep × birim maliyet) sıralanır ve kümülatif %80 / %15 / %5 eşiklerine "
+      + "göre sınıflandırılır. VED ise KRİTİKLİĞE göre ayırır ve parasal değerden bağımsızdır: "
+      + "Hayati, Gerekli, Arzu edilir.",
+  ),
+  image("fig6_abc_dagilimi.png", 620, 293),
+  caption("Şekil 6 — ABC sınıflandırması: kalem sayısı ile parasal değer karşılaştırması"),
+  makeTable(
+    ["Sınıf", "Kalem", "Kalem payı", "Yıllık kullanım değeri", "Değer payı"],
+    abcRows,
+    [1700, 1100, 1700, 3160, 1700],
+    { align: ["l", "r", "r", "r", "r"], fontSize: 16 },
+  ),
+  spacer(200),
+  cheapVital
+    ? rich(
+        "Yalnızca ABC'ye bakan bir politika kritik hata yapar. Örnekte ",
+        [cheapVital.display_name, true],
+        ` birim maliyeti ${money(cheapVital.unit_cost_try || 0)} olduğu için `,
+        ["C sınıfındadır", true],
+        " — yani parasal olarak önemsiz görünür. Ancak VED sınıflandırmasında ",
+        ["Hayati", true],
+        "'dir: yokluğu sahada çalışmayı durdurur. Sistem, ABC × VED matrisiyle bu kalemi "
+          + "en yüksek eylem önceliğine (sıkı kontrol) çıkarır. Koruyucu ekipmanın stok "
+          + "yönetiminde gözden kaçmasının önüne geçen mekanizma budur.",
+      )
+    : p(
+        "ABC ve VED birlikte okunur: ucuz ama hayati kalemler (koruyucu ekipman gibi) "
+          + "ABC'de C sınıfında görünse bile en yüksek eylem önceliğine çıkarılır.",
+      ),
+  h2("6.4 Çoklu Yerleşke"),
+  p(
+    "Stok seviyeleri, siparişler ve olay kayıtları yerleşke bazlıdır. Arayüzdeki yerleşke "
+      + "seçicisi tüm sayfaları filtreler; Genel Özet sayfası ise tüm tesislerin birleşik "
+      + "görünümünü sunar.",
+  ),
+  image("fig8_yerleskeler.png", 620, 251),
+  caption("Şekil 7 — Yerleşkelere göre stok değeri ve sipariş eşiği aşan kalem sayısı"),
+  makeTable(
+    ["Yerleşke", "Kalem", "Stok değeri", "Sipariş eşiği aşan", "Bunlardan hayati"],
+    siteRows,
+    [2600, 900, 2200, 1900, 1760],
+    // Vurgulama yok: üç yerleşkede de hayati kalem açığı var, hepsini
+    // kırmızıya boyamak hiçbir şey ayırt etmezdi.
+    { align: ["l", "r", "r", "r", "r"], fontSize: 16 },
+  ),
+  spacer(200),
+  h2("6.5 Sipariş İş Akışı"),
+  p(
+    "Hesabın sonucu bir sayı olarak kalmaz; stok yeniden sipariş noktasının altına "
+      + "düştüğünde sistem otomatik olarak bir sipariş önerisi üretir. Öneri, üç durumlu bir "
+      + "iş akışında ilerler:",
+  ),
+  formula("ÖNERİLDİ  →  VERİLDİ  →  TESLİM ALINDI"),
+  bullet("Öneriler ABC × VED önceliğine göre sıralanır; ucuz ama hayati kalemler başa gelir."),
+  bullet("Aynı kalem için zaten açık bir sipariş varsa yeni öneri üretilmez — aksi halde her çalıştırmada yinelenen kayıtlar birikirdi."),
+  bullet("\"Teslim Alındı\" işaretlendiğinde ilgili yerleşkenin stok seviyesi otomatik artar ve denetim kaydı yazılır."),
+  bullet("Teslim alınmış bir sipariş geri alınamaz: malzeme fiziksel olarak girmiş ve stok güncellenmiştir. Düzeltme, durumu geri almakla değil ters yönde bir stok hareketiyle yapılır; böylece denetim izi tutarlı kalır."),
+  spacer(120),
+  calloutBox(
+    "\"Just in Time\" üzerine bir açıklama:",
+    "Bu sistem literal anlamda bir JIT (tam zamanında) üretim sistemi kurmaz; JIT terimi "
+      + "raporda yalnızca iki bağlamda kullanılmaktadır. Birincisi, yeniden sipariş "
+      + "noktasının sürekli-gözden-geçirme tetikleme mantığı: stok eşiğe indiği anda sipariş "
+      + "açılır, sabit takvim beklenmez. İkincisi, gıda gibi bozulabilir kategorilerde "
+      + "uygulanan sık ve küçük sipariş politikası — bu, bir JIT iddiası değil, raf ömrü "
+      + "kısıtının doğal sonucu olarak stok devir hızının yüksek tutulmasıdır. Tedarikçi "
+      + "entegrasyonu, çekme sistemi (kanban kartı) veya sıfır stok hedefi gibi JIT "
+      + "bileşenleri kapsam dışıdır.",
+    "FFF7ED",
+    "B45309",
+  ),
+  new Paragraph({ children: [new PageBreak()] }),
+  h2("6.6 Kök Neden Analizi ve Pareto"),
+  p(
+    "Stoksuz kalma, tedarik gecikmesi, kalite reddi ve raf ömrü aşımı olayları kaydedilir "
+      + "ve Ishikawa (balık kılçığı) yöntemine göre beş kök neden kategorisinden birine "
+      + "atanır: İnsan, Yöntem, Malzeme, Makine, Ölçüm. Pareto analizi bu dağılımdan "
+      + "hangi nedenin baskın olduğunu çıkarır.",
+  ),
+  image("fig7_kok_neden_pareto.png", 620, 301),
+  caption(
+    pareto
+      ? `Şekil 8 — ${pareto.total_events} olayın kök neden dağılımı ve kümülatif Pareto eğrisi`
+      : "Şekil 8 — Kök neden Pareto analizi",
+  ),
+  paretoRows.length > 0
+    ? makeTable(
+        ["Kök neden", "Olay", "Pay", "Kümülatif", "Öncelik"],
+        paretoRows,
+        [2400, 1100, 1500, 1800, 2560],
+        {
+          align: ["l", "r", "r", "r", "l"],
+          fontSize: 16,
+          highlightRow: (row) => row[4] !== "—",
+        },
+      )
+    : p("Henüz olay kaydı bulunmuyor."),
+  spacer(200),
+  pareto && pareto.vital_few.length > 0
+    ? rich(
+        "Olayların yaklaşık %80'i ",
+        [
+          pareto.vital_few
+            .map((cause) => (pareto.bars.find((b) => b.root_cause === cause) || {}).label)
+            .filter(Boolean)
+            .join(", "),
+          true,
+        ],
+        ` kategorilerinden kaynaklanmaktadır (${pareto.vital_few.length} kategori / `
+          + `${pareto.bars.length} kategori içinde). Pareto ilkesinin "hayati azınlık" `
+          + "dediği bu grup, iyileştirme çabasının nereye yoğunlaşacağını belirler. "
+          + "Ishikawa nedenleri SINIFLANDIRIR, Pareto ise hangisinin baskın olduğunu "
+          + "ÖLÇER; ikisi birlikte \"nerede iyileştirme yapmalıyım?\" sorusunu veriye "
+          + "dayalı yanıtlar.",
+      )
+    : p("Pareto analizi, yeterli olay kaydı biriktiğinde anlamlı hale gelir."),
+  h2("6.7 Kimlik Doğrulama ve Rol Ayrımı"),
+  p(
+    "İki rol tanımlıdır. Yönetici katalog ve parametreleri değiştirebilir, sipariş "
+      + "durumlarını yürütebilir ve stok girişi yapabilir; Görüntüleyici yalnızca okur. "
+      + "Yetki denetimi rota gövdesinde koşul ifadeleriyle değil, bağımlılık enjeksiyonuyla "
+      + "yapılır — bir uç noktanın yönetici gerektirdiği imzasına bakınca görülür ve "
+      + "unutulması zorlaşır. Her yönetici işlemi denetim izine yazılır.",
+  ),
+  calloutBox(
+    "Kapsam sınırı:",
+    "Kimlik doğrulama JWT tabanlı ve PoC düzeyindedir. Kurumsal dizin (LDAP/SSO) "
+      + "bütünleşmesi, çok faktörlü doğrulama, jeton iptali ve şifre politikası kapsam "
+      + "dışıdır; kurumsal dağıtımdan önce eklenmelidir.",
+  ),
+  new Paragraph({ children: [new PageBreak()] }),
+];
+
+const section6 = [
+  h1("7. Doğrulama ve Test"),
+  h2("7.1 Otomatik Test Paketi"),
+  p(
+    "Sistem 178 otomatik testle doğrulanmaktadır (Streamlit sürümünde 8, web sürümünün ilk " +
+    "tesliminde 36 test vardı). Testler üç gruba " +
+      "ayrılır: hesaplama motorunun matematiksel doğruluğu, kalıcılık şemasının bütünlüğü ve " +
+    "API'nin arayüzle olan sözleşmesi.",
   ),
   makeTable(
     ["Test grubu", "Neyi doğruluyor"],
@@ -662,7 +941,7 @@ const section6 = [
     [2400, 6960],
   ),
   spacer(240),
-  h2("6.2 Derleme ve Tip Güvenliği"),
+  h2("7.2 Derleme ve Tip Güvenliği"),
   bullet("36/36 test başarılı (pytest)."),
   bullet("TypeScript derleyicisi katı (strict) kipte hatasız: kullanılmayan değişken, örtük any ve eksik null denetimi yok."),
   bullet("Üretim derlemesi başarılı; çıktı üç parçaya ayrılmıştır (uygulama 238 kB, grafik kütüphanesi 420 kB, diğer bağımlılıklar 57 kB). Nadiren değişen grafik kütüphanesinin ayrı tutulması, uygulama kodu güncellendiğinde tarayıcı önbelleğinin boşa çıkmasını engeller."),
@@ -670,7 +949,7 @@ const section6 = [
   // Karşılaştırma tablosu on satırlıdır; sayfa ortasında başlarsa kötü
   // bölünüyor, bu yüzden kendi sayfasında başlatılır.
   pageBreak(),
-  h1("7. Streamlit Sürümüne Göre Kazanımlar"),
+  h1("8. İlk Sürümlere Göre Kazanımlar"),
   makeTable(
     ["Konu", "Önceki sürüm (Streamlit)", "Web sürümü"],
     [
@@ -683,13 +962,19 @@ const section6 = [
       ["Tip güvenliği", "Yok", "Pydantic (sunucu) + TypeScript (istemci)"],
       ["Eşzamanlılık", "Tek kullanıcı varsayımı", "Asenkron rotalar + çalışan iş parçacığı"],
       ["Yeniden kullanım", "Motor yalnızca arayüzden çağrılabilir", "Motor herhangi bir istemciye API olarak açık"],
-      ["Test", "8 test", "36 test (motor + API sözleşmesi)"],
+      ["Kalıcılık", "Yok — her çalıştırma sıfırdan", "SQLite; katalog, stok, sipariş, denetim izi"],
+      ["Kapsam", "Tek kategori (IT donanımı)", "Yedi kategori, beş hesaplama motoru"],
+      ["Yerleşke", "Tek, örtük", "Çoklu; filtre + birleşik özet"],
+      ["Yetki", "Yok", "JWT; Yönetici / Görüntüleyici ayrımı"],
+      ["Sipariş", "Yalnızca uyarı metni", "Durum makineli iş akışı (Kanban)"],
+      ["Test", "8 test", "178 test (motor · şema · API sözleşmesi)"],
     ],
     [1700, 3630, 4030],
   ),
   spacer(200),
   p(
-    "Bunlara ek olarak şu analiz ve kullanım özellikleri eklenmiştir: filo yaş kohortu analizi " +
+    "Bunlara ek olarak şu analiz ve kullanım özellikleri eklenmiştir: ABC/VED sınıflandırması, " +
+      "kök neden (Ishikawa) ve Pareto analizi, Min-Max basit görünümü, filo yaş kohortu analizi " +
       "grafiği, güvenilirlik (sağkalım) eğrisi görünümü, sıralanabilir sonuç tablosu, kohort " +
       "detayının ayrı CSV olarak dışa aktarımı, sürükle-bırak dosya yükleme ve backend bağlantı " +
       "durumu göstergesi.",
@@ -701,14 +986,16 @@ const section6 = [
 // 8-9. Sonuç ve ekler
 // ---------------------------------------------------------------------------
 const section7 = [
-  h1("8. Sınırlamalar ve Gelecek Çalışma"),
+  h1("9. Sınırlamalar ve Gelecek Çalışma"),
   bullet("Weibull parametreleri donanım türü başına tek bir dağılımla modellenir; üretici veya model bazında ayrıştırma yapılmamıştır."),
   bullet("Kohortların zamanla yaşlanması (renewal) tek periyotluk ufuklar için hesaplanır; çok periyotlu Monte Carlo simülasyonu ileri bir geliştirme olarak önerilir."),
-  bullet("Sistem şu anda kimlik doğrulama içermez; kurum ağında yaygınlaştırılmadan önce BOTAŞ dizin servisiyle (LDAP/SSO) bütünleştirilmesi ve rol bazlı yetkilendirme eklenmesi gerekir."),
-  bullet("Analiz sonuçları kalıcı olarak saklanmaz; her istek durumsuz (stateless) çalışır. Geçmiş analizlerin karşılaştırılması isteniyorsa bir veritabanı katmanı eklenmelidir."),
+  bullet("Kimlik doğrulama PoC düzeyindedir: JWT tabanlı, iki rollü. Kurumsal dizin (LDAP/SSO) bütünleşmesi, çok faktörlü doğrulama, jeton iptali ve şifre politikası kapsam dışıdır."),
+  bullet("Kalıcılık SQLite üzerinde ve şema göçü (migration) aracı olmadan kurulmuştur; şema değişiklikleri şu an veritabanının yeniden kurulmasını gerektirir. Çok kullanıcılı kurumsal dağıtımda PostgreSQL ve Alembic önerilir."),
+  bullet("Geçmiş analiz sonuçlarının anlık görüntüsü saklanmaz; yalnızca güncel durum ve olay/denetim kayıtları tutulur. Dönemsel karşılaştırma isteniyorsa analiz çıktısının da versiyonlanması gerekir."),
+  bullet("MRP motoru tek seviyelidir: ürün ağacı (BOM) patlatma ve kapasite planlama içermez. Proje ihtiyaçları dışarıdan verilmelidir."),
   bullet("Gerçek veriyle kullanılmadan önce sentetik parametrelerin gerçek bakım/CMMS kayıtlarıyla değiştirilmesi ve Weibull uyumunun (goodness-of-fit) yeniden doğrulanması gerekir."),
   spacer(160),
-  h1("9. Sonuç"),
+  h1("10. Sonuç"),
   p(
     "Bu çalışma, bir kavram kanıtını kurumsal ortama taşınabilir bir mimariye dönüştürmüştür. " +
       "İstatistiksel çekirdek — koşullu arıza olasılığı, kohort bazlı talep tahmini ve model " +
@@ -729,8 +1016,8 @@ const section7 = [
       "konulduğunda, aynı Weibull + EOQ motoru hiçbir değişiklik gerektirmeden çalışacaktır.",
   ),
   spacer(160),
-  h1("10. Teknik Ekler"),
-  h2("10.1 Kurulum ve Çalıştırma"),
+  h1("11. Teknik Ekler"),
+  h2("11.1 Kurulum ve Çalıştırma"),
   p("Gereksinimler: Python 3.11+ ve Node.js 20.19+."),
   formula("# Hesaplama motoru"),
   formula("cd backend"),
@@ -749,7 +1036,7 @@ const section7 = [
       "http://localhost:8000/docs adresinde açılır. Testler backend klasöründe pytest ile " +
       "çalıştırılır.",
   ),
-  h2("10.2 Bu Raporun Üretimi"),
+  h2("11.2 Bu Raporun Üretimi"),
   p(
     "Bu belge elle yazılmamış, docs/generate_report.js script'i tarafından üretilmiştir. " +
       "Rapordaki tüm sayısal değerler ve grafikler, çalışan API'ye yapılan gerçek isteklerin " +
@@ -823,6 +1110,7 @@ const doc = new Document({
         ...section3,
         ...section4,
         ...section5,
+        ...section5b,
         ...section6,
         ...section7,
       ],

@@ -228,3 +228,49 @@ def test_jwt_rejects_expired_token():
     token = create_access_token("admin", UserRole.ADMIN, expires_minutes=-1)
     with pytest.raises(AuthError, match="süresi doldu"):
         decode_access_token(token)
+
+
+def test_seed_creates_stockout_events_with_pareto_skew(seeded_session):
+    """Kök neden dağılımı dengesiz olmalı; aksi halde Pareto analizi bir şey
+    söylemez (her kategori eşitse 'hayati azınlık' diye bir şey yoktur)."""
+    from collections import Counter
+
+    from app.db.models import StockoutEvent
+
+    events = seeded_session.query(StockoutEvent).all()
+    assert len(events) > 20
+
+    counts = Counter(e.root_cause for e in events)
+    ordered = counts.most_common()
+    # En sık görülen kök neden, en seyrek olanın en az iki katı olmalı.
+    assert ordered[0][1] >= ordered[-1][1] * 2
+
+
+def test_expiry_events_only_on_perishable_items(seeded_session):
+    """Bozulmayan bir kalemde raf ömrü aşımı olayı üretilmemeli."""
+    from app.core.enums import EventType
+    from app.db.models import HardwareCatalog, StockoutEvent
+
+    rows = (
+        seeded_session.query(StockoutEvent, HardwareCatalog)
+        .join(HardwareCatalog, HardwareCatalog.id == StockoutEvent.catalog_id)
+        .filter(StockoutEvent.event_type == EventType.EXPIRY.value)
+        .all()
+    )
+    for _event, item in rows:
+        assert item.shelf_life_days is not None
+
+
+def test_root_cause_distribution_yields_meaningful_pareto(seeded_session):
+    """En sık iki-üç kök neden olayların ~%80'ini açıklamalı.
+
+    Dağılım basık olsaydı Pareto analizi "hayati azınlık" bulamaz ve yöntem
+    hiçbir şey göstermezdi; bu test sentetik verinin analizi anlamlı kılacak
+    kadar çarpık kaldığını güvence altına alır.
+    """
+    from app.repositories.events import pareto
+
+    result = pareto(seeded_session)
+    assert result["total_events"] > 0
+    # Beş kategoriden en fazla üçü hayati azınlık olmalı.
+    assert 1 <= len(result["vital_few"]) <= 3

@@ -19,7 +19,7 @@ from sqlalchemy.pool import StaticPool
 from app.api.deps import get_db
 from app.core.enums import OrderStatus
 from app.db.base import Base
-from app.db.models import HardwareCatalog, InventorySnapshot, Order, Site
+from app.db.models import HardwareCatalog, InventorySnapshot, Order, Site, StockoutEvent
 from app.db.seed import seed_database
 from app.main import app
 
@@ -611,7 +611,21 @@ def _log_event(client, headers, site_id, category, root_cause, event_type="STOCK
     )
 
 
-def test_event_logging_and_pareto_ordering(api, admin_headers):
+@pytest.fixture()
+def cleared_events(api):
+    """Olay tablosunu boşaltır.
+
+    Seed, Pareto ekranının boş açılmaması için 48 örnek olay üretir; bu
+    testler kendi verilerini ölçtüğünden temiz bir tablodan başlamaları
+    gerekir.
+    """
+    _, factory = api
+    with factory() as session:
+        session.query(StockoutEvent).delete()
+        session.commit()
+
+
+def test_event_logging_and_pareto_ordering(api, admin_headers, cleared_events):
     client, _ = api
     site_id = client.get("/api/sites", headers=admin_headers).json()[0]["id"]
 
@@ -633,7 +647,7 @@ def test_event_logging_and_pareto_ordering(api, admin_headers):
     assert pareto["bars"][-1]["cumulative_share"] == pytest.approx(1.0, abs=1e-3)
 
 
-def test_pareto_identifies_vital_few(api, admin_headers):
+def test_pareto_identifies_vital_few(api, admin_headers, cleared_events):
     client, _ = api
     site_id = client.get("/api/sites", headers=admin_headers).json()[0]["id"]
 
@@ -647,11 +661,21 @@ def test_pareto_identifies_vital_few(api, admin_headers):
     assert len(pareto["vital_few"]) < 5
 
 
-def test_pareto_handles_no_events(api, viewer_headers):
+def test_pareto_handles_no_events(api, viewer_headers, cleared_events):
+    """Hiç olay yokken de geçerli bir yapı dönmeli; arayüz özel durum işlemesin."""
     client, _ = api
     pareto = client.get("/api/events/pareto", headers=viewer_headers).json()
     assert pareto["total_events"] == 0
     assert pareto["bars"] == []
+    assert pareto["vital_few"] == []
+
+
+def test_seeded_events_are_available_out_of_the_box(api, viewer_headers):
+    """Seed, Pareto ekranının boş açılmaması için örnek olay üretmeli."""
+    client, _ = api
+    pareto = client.get("/api/events/pareto", headers=viewer_headers).json()
+    assert pareto["total_events"] > 20
+    assert 1 <= len(pareto["vital_few"]) <= 3
 
 
 def test_event_rejects_invalid_root_cause(api, admin_headers):
@@ -661,7 +685,7 @@ def test_event_rejects_invalid_root_cause(api, admin_headers):
     assert response.status_code == 422
 
 
-def test_events_can_be_filtered_by_site(api, admin_headers):
+def test_events_can_be_filtered_by_site(api, admin_headers, cleared_events):
     client, _ = api
     sites = client.get("/api/sites", headers=admin_headers).json()
     _log_event(client, admin_headers, sites[0]["id"], "Gida", "INSAN")

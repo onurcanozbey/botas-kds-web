@@ -34,6 +34,7 @@ from .models import (
     HardwareCatalog,
     InventorySnapshot,
     Site,
+    StockoutEvent,
     User,
 )
 
@@ -177,6 +178,24 @@ def _seed_demand_and_failures(
         )
 
 
+def _seed_events(
+    session: Session, sites: dict[str, Site], items: dict[str, HardwareCatalog]
+) -> None:
+    """Kök neden analizinin boş bir Pareto ile açılmaması için örnek olaylar."""
+    for row in gen.generate_stockout_events():
+        session.add(
+            StockoutEvent(
+                site_id=sites[row["site_code"]].id,
+                catalog_id=items[row["code"]].id,
+                category=row["category"],
+                event_type=row["event_type"],
+                root_cause=row["root_cause"],
+                occurred_at=row["occurred_at"],
+                reported_by="sistem",
+            )
+        )
+
+
 def is_seeded(session: Session) -> bool:
     """Katalogda kayıt varsa veritabanı doldurulmuş sayılır."""
     return session.scalar(select(HardwareCatalog.id).limit(1)) is not None
@@ -197,6 +216,7 @@ def seed_database(session: Session, *, force: bool = False) -> dict[str, int]:
     _seed_parameters(session)
     _seed_fleet_and_inventory(session, sites, items)
     _seed_demand_and_failures(session, sites, items)
+    _seed_events(session, sites, items)
     session.commit()
 
     return {
@@ -208,6 +228,7 @@ def seed_database(session: Session, *, force: bool = False) -> dict[str, int]:
         "failure_records": session.query(FailureRecord).count(),
         "users": session.query(User).count(),
         "category_parameters": session.query(CategoryParameter).count(),
+        "stockout_events": session.query(StockoutEvent).count(),
     }
 
 

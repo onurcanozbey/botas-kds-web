@@ -26,6 +26,12 @@ tutulur (bağlı sermaye), ya da arıza anında yedek bulunmaz (kesinti, SLA ihl
    girdi olarak verilir ve optimum sipariş miktarı, güvenlik stoku ve yeniden
    sipariş noktası hesaplanır.
 
+Sistem daha sonra **yedi envanter kategorisine** genişletildi. Her kategori kendi
+matematiğiyle hesaplanır (bkz. bölüm 5): arızalanan donanım Weibull+EOQ ile,
+bozulabilir gıda Newsvendor+FEFO ile, hayati koruyucu ekipman Min-Max ile, proje
+bazlı inşaat malzemesi MRP ile. Ayrıca kalıcı bir veri katmanı, çoklu yerleşke
+desteği, rol ayrımı ve bir sipariş iş akışı eklendi.
+
 > **Önemli:** Projedeki tüm veriler **sentetiktir**. BOTAŞ'a ait gerçek donanım,
 > arıza veya envanter verisi kullanılmamıştır (KVKK ve bilgi güvenliği gereği).
 > Sentetik veri `backend/app/core/data_generator.py` içinde üretilir.
@@ -36,10 +42,13 @@ tutulur (bağlı sermaye), ya da arıza anında yedek bulunmaz (kesinti, SLA ihl
 
 Proje **iki kez** teslim edildi:
 
-| | İlk sürüm | Şu anki sürüm |
-|---|---|---|
-| Teknoloji | Tek dosyalık **Streamlit** uygulaması | **FastAPI + React** web mimarisi |
-| Durum | **Silindi** (`botas_it_kds/`) | Aktif (`botas-kds-web/`) |
+| | 1. sürüm | 2. sürüm | 3. sürüm (güncel) |
+|---|---|---|---|
+| Teknoloji | Tek dosyalık **Streamlit** | **FastAPI + React** | + **SQLAlchemy/SQLite**, JWT |
+| Kapsam | Tek kategori (IT donanımı) | Tek kategori | **7 kategori, 5 motor** |
+| Kalıcılık | Yok | Yok | **Var** (11 tablo) |
+| Test | 8 | 36 | **178** |
+| Durum | **Silindi** (`botas_it_kds/`) | — | Aktif (`botas-kds-web/`) |
 
 İlk sürümde hesaplama mantığı ile arayüz aynı süreçte iç içeydi. Kavram kanıtı için
 yeterliydi ama kurumsal ortama taşınamazdı: her etkileşimde betiğin tamamı baştan
@@ -119,287 +128,315 @@ sapmasıdır. Tek bir model hem ortalamayı hem belirsizliği üretir.
 
 ---
 
-## 4. Mimari
+## 4. Kategori Politika Motoru (en ayırt edici parça)
 
-Yalnızca HTTP/JSON üzerinden konuşan **iki bağımsız uygulama**:
+Envanter kalemlerinin hepsi aynı matematikle yönetilemez. Fark parametre farkı
+değil **model** farkıdır: disk *arızalanır*, domates *bozulur*, baret *tükenir ve
+yokluğu işi durdurur*, boru segmanı *projeyle gelir*.
 
-```
-Tarayıcı (React)                       Sunucu (FastAPI)
-────────────────                       ─────────────────
-DataUploader   ── POST /api/upload ──▶ pandas ile doğrulama
-ParameterPanel ── POST /api/analyze ─▶ Aşama 1: Weibull MLE + koşullu olasılık
-                                        Aşama 2: EOQ + Güvenlik Stoku + ROP
-KPI/grafik/tablo ◀──── JSON ─────────  sayısal seriler (grafik verisi dahil)
-```
+`core/policy_router.py` kalemin kategorisine bakarak motoru seçer:
 
-### En belirleyici tasarım kararı
+| Kategori | Motor | Neden |
+|---|---|---|
+| IT donanımı · PC parçaları · elektronik | `weibull.py` + `eoq.py` | Talep bir arıza sürecidir; yaşla değişir |
+| Gıda | `newsvendor.py` (+ FEFO) | Elde kalan değersizleşir; tek dönemlik karar |
+| Mobilya | `periodic_review.py` | Yavaş devir; sürekli izleme idari yük |
+| Koruyucu ekipman (PPE) | Min-Max, %99 servis | Ucuz ama yokluğu operasyonu durdurur |
+| İnşaat malzemeleri | `mrp_lite.py` | Patlamalı talep; ortalama hiçbir ayda gerçekleşmez |
 
-**Grafikler sunucuda çizilmez.** Backend yalnızca sayısal seriyi döndürür
-(hazard eğrisi noktaları, maliyet eğrisi noktaları, kohort dağılımı); çizimi
-tarayıcı `recharts` ile yapar.
+**Kritiklik yükseltmesi:** Bir kalem VED'de *Hayati* ise ve kategorisi EOQ tabanlıysa,
+politikası otomatik Min-Max'a çıkarılır. Bu yükseltme **gıda ve inşaatta yapılmaz** —
+orada kısıt maliyet değil, raf ömrü veya proje takvimidir.
 
-Sonuç: grafikler etkileşimli (ipucu, seri gizleme, ölçek değiştirme) ve sunucu
-hiçbir görselleştirme kütüphanesi taşımıyor. İlk sürümde matplotlib PNG üretiliyordu.
+Beş motorun çıktısı `catalog_pipeline.py` içinde **tek bir sözleşmeye**
+(`ItemDecision`) indirgenir: arayüz ve sipariş akışı kalemin hangi matematikle
+hesaplandığını bilmek zorunda değildir. Politikaya özgü alanlar (kritik oran, atık
+tahmini, gecikmiş planlı sipariş sayısı) `extras` sözlüğünde taşınır.
 
-### Diğer önemli kararlar ve gerekçeleri
+### Diğer analiz katmanları
+
+- **Talep tahmini** (`demand_estimators.py`): Weibull sarmalayıcı ile zaman serisi
+  (hareketli / ağırlıklı hareketli ortalama) motoru ortak bir `Protocol` altında.
+  Weibull tarafı ufku **ölçeklemez, yeniden hesaplar** — k>1 iken 12 aylık talep
+  1 aylığın 12 katı değildir.
+- **Birleşik güvenlik stoku** (`eoq.py`): `SS = z·sqrt(L·σ_D² + D²·σ_L²)`. İkinci
+  terim tedarikçinin kendi değişkenliğini yakalar. Tedarik süresi dağılımı
+  verilmezse eski `SS = z·σ_L` davranışı birebir korunur.
+- **ABC + VED** (`abc_classification.py`): kümülatif %80/%15/%5. Sınıf, kalem
+  *eklenmeden önceki* kümülatif paya göre seçilir; aksi halde tek baskın kalem hiç
+  A üretmezdi. ABC×VED matrisi ucuz-ama-hayati kalemleri en yüksek önceliğe çıkarır.
+- **Sipariş durum makinesi** (`order_workflow.py`): ÖNERİLDİ → VERİLDİ → TESLİM
+  ALINDI. Son iki durum uç durumdur. Geçişin yan etkisi (stok delta) durum
+  makinesinde *tarif edilir*, uygulaması repository'dedir.
+- **Kök neden** (`repositories/events.py`): Ishikawa kategorileri + Pareto; "hayati
+  azınlık" tespiti kümülatif %80 eşiğine göre.
+
+---
+
+## 5. Mimari ve Katman Kuralı
+
+Yalnızca HTTP/JSON üzerinden konuşan **iki bağımsız uygulama**.
+
+**Katman yönü:** `db → core` ve `api → repositories → core`. `core` hiçbir şey
+import etmez (ne veritabanı ne web çatısı). Bu yüzden hesaplama motoru bir sunucu
+veya veritabanı olmadan test edilebilir.
+
+### Önemli kararlar ve gerekçeleri
 
 | Karar | Gerekçe |
 |---|---|
-| `app/core` katmanı FastAPI'yi hiç tanımaz | Hesaplama motoru web sunucusu ayağa kaldırmadan test edilebilir |
-| Rotalar `async`, ağır hesap `anyio.to_thread.run_sync` ile worker thread'e | Weibull/EOQ işlemci-bağımlı ve senkron; olay döngüsünde çalışsa tek analiz tüm sunucuyu bloklardı |
-| KPI'lar sunucuda hesaplanır, frontend'de toplanmaz | Kartlardaki sayı ile tablo satırlarının toplamı ayrışamaz (tek doğruluk kaynağı) |
-| Dosya doğrulaması backend'de | Tek doğruluk kaynağı; okunabilir Türkçe hata mesajları 422 ile döner |
-| Parametre değişince gecikmeli otomatik hesap | Kullanıcı "Hesapla" düğmesine basmak zorunda değil, sayfa yenilenmiyor |
+| **Grafikler sunucuda çizilmez** | Backend yalnızca sayısal seri döndürür; çizimi tarayıcı recharts ile yapar. Grafikler etkileşimli olur, sunucu görselleştirme kütüphanesi taşımaz |
+| `app/core` FastAPI'yi ve DB'yi hiç tanımaz | Hesaplama motoru sunucu ayağa kaldırmadan test edilebilir |
+| Ağır hesap `anyio.to_thread.run_sync` ile worker thread'e | Weibull/EOQ işlemci-bağımlı ve senkron; olay döngüsünde çalışsa tek analiz tüm sunucuyu bloklardı |
+| KPI'lar sunucuda hesaplanır | Kartlardaki sayı ile tablo satırlarının toplamı ayrışamaz (tek doğruluk kaynağı) |
+| Yetki, rota gövdesinde `if` ile değil bağımlılık enjeksiyonuyla | Bir uç noktanın yönetici gerektirdiği imzasına bakınca görülür, unutulması zorlaşır |
+| Kalem silme = **pasifleştirme** | Geçmiş siparişler ve stok hareketleri kaleme referans verir; fiziksel silme denetim izini kırardı |
+| TESLİM ALINDI geri alınamaz | Malzeme fiziksel olarak girdi ve stok güncellendi; düzeltme ters stok hareketiyle yapılır |
+| Öneri üretimi **idempotent** | Açık siparişi olan kalem atlanır; yoksa her çalıştırmada yinelenen öneriler birikirdi |
 | Vite proxy `/api` → `:8000` | Geliştirmede aynı origin, CORS devreye girmiyor |
 
 ---
 
-## 5. Dizin Yapısı
+## 6. Dizin Yapısı
 
 ```
 staj/
-├── BOTAS_IT_KDS_Proje_Raporu.docx        İlk (Streamlit) sürümün raporu
-└── botas-kds-web/                         ← ASIL PROJE (git deposu)
-    ├── backend/
-    │   ├── app/
-    │   │   ├── main.py                    FastAPI giriş noktası + CORS
-    │   │   ├── config.py                  Ortam değişkeni tabanlı ayarlar
-    │   │   ├── schemas.py                 Pydantic istek/yanıt sözleşmeleri
-    │   │   ├── api/routes.py              Tüm uç noktalar
-    │   │   └── core/                      ← SAF HESAPLAMA (web'den bağımsız)
-    │   │       ├── weibull.py             Aşama 1: MLE fit, koşullu olasılık, hazard
-    │   │       ├── eoq.py                 Aşama 2: EOQ, güvenlik stoku, ROP, durum
-    │   │       ├── pipeline.py            İki aşamayı birleştirir + KPI üretir
-    │   │       ├── data_generator.py      Sentetik veri (6 donanım profili)
-    │   │       └── io_utils.py            CSV/XLSX okuma + şema doğrulama
-    │   ├── tests/                         36 test (test_models.py + test_api.py)
-    │   ├── data/                          Örnek CSV dosyaları
-    │   └── requirements.txt
-    ├── frontend/
-    │   └── src/
-    │       ├── App.tsx
-    │       ├── api/client.ts              axios + hata normalizasyonu
-    │       ├── store/useKdsStore.ts       Zustand global durum ← VERİ AKIŞININ KALBİ
-    │       ├── types/index.ts             Backend şemasının TypeScript karşılığı
-    │       ├── lib/format.ts              Türkçe sayı biçimlendirme + durum eşlemesi
-    │       └── components/
-    │           ├── Dashboard.tsx          Ana kapsayıcı (3 adımlı akış)
-    │           ├── Header.tsx             Başlık + backend bağlantı göstergesi
-    │           ├── DataUploader.tsx       Sürükle-bırak yükleme + demo veri
-    │           ├── ParameterPanel.tsx     Servis seviyesi / ufuk kaydırıcıları
-    │           ├── KpiCards.tsx           5 özet metrik kartı
-    │           ├── AlertsPanel.tsx        Sipariş uyarıları
-    │           ├── ResultsTable.tsx       Sıralanabilir karar destek tablosu
-    │           ├── HazardCurveChart.tsx   Risk / güvenilirlik eğrileri
-    │           ├── EoqCostChart.tsx       EOQ maliyet dengesi
-    │           ├── CohortChart.tsx        Filo yaş kohortu analizi
-    │           └── ui.tsx                 Paylaşılan arayüz parçaları
-    └── docs/
-        ├── BOTAS_IT_KDS_Web_Surumu_Proje_Raporu.docx   ← 12 sayfalık rapor
-        ├── generate_figures.py            API'den veri çekip 4 şekil üretir
-        └── generate_report.js             docx kütüphanesiyle raporu kurar
+├── BOTAS_IT_KDS_Proje_Raporu.docx      İlk (Streamlit) sürümün raporu
+└── botas-kds-web/                       ← ASIL PROJE (git deposu)
+    ├── backend/app/
+    │   ├── main.py           FastAPI girişi; açılışta şema + seed
+    │   ├── security.py       bcrypt + JWT
+    │   ├── schemas.py        Pydantic sözleşmeleri (v1 + v2)
+    │   ├── api/              deps · routes(v1) · auth · catalog · inventory · orders
+    │   ├── core/             ← SAF HESAPLAMA (DB ve web çatısı tanımaz)
+    │   │   ├── enums · weibull · eoq · newsvendor · periodic_review · mrp_lite
+    │   │   ├── demand_estimators · abc_classification · policy_router
+    │   │   ├── catalog_pipeline · order_workflow · pipeline(v1)
+    │   │   └── data_generator · io_utils
+    │   ├── db/               models(11 tablo) · base · seed
+    │   └── repositories/     catalog · inventory · orders · events · audit
+    ├── backend/tests/        178 test
+    ├── frontend/src/
+    │   ├── App.tsx           Router + sayfa kabuğu
+    │   ├── store/            useAuthStore · useCatalogStore · useKdsStore
+    │   ├── pages/            8 sayfa
+    │   ├── components/       Kanban · tablolar · grafikler · formlar · guard
+    │   └── types/index.ts    Backend şemasının TS karşılığı
+    └── docs/                 Rapor + üretim script'leri
 ```
 
 ---
 
-## 6. Veri Sözleşmesi
+## 7. Veri Modeli (11 tablo)
 
-### Girdi: Arıza Geçmişi
+`sites` · `users` · `hardware_catalog` · `category_parameters` · `fleet_cohorts` ·
+`inventory_snapshots` · `demand_observations` · `failure_records` · `orders` ·
+`stockout_events` · `audit_log`
 
-| sütun | açıklama |
+**Önemli şema kararı:** Sahadaki *kurulu cihazlar* (`fleet_cohorts` — Weibull
+talebinin girdisi) ile depodaki *yedek stok* (`inventory_snapshots` — ROP
+karşılaştırmasının girdisi) ayrı tablolardır. Eski CSV sözleşmesinde ikisi aynı
+satırda karışıktı ve farklı sorulara cevap verdikleri için ayrılmaları gerekiyordu.
+
+SQLite'ta yabancı anahtar kısıtı varsayılan olarak **kapalıdır**; her bağlantıda
+`PRAGMA foreign_keys=ON` açılır.
+
+---
+
+## 8. API Uç Noktaları
+
+**v1** (kimlik doğrulama yok, geriye uyumluluk için korunuyor): `/api/health`,
+`/api/sample-data`, `/api/upload/{dataset}`, `/api/analyze`, `/api/analyze/export.csv`
+
+**v2** (JWT gerekir, ✱ = yalnızca yönetici):
+
+| Yol | İşlev |
 |---|---|
-| `hardware_type` | Donanım türü anahtarı |
-| `time_to_failure_months` | Arızaya kadar geçen süre (ay, pozitif) |
-
-Donanım türü başına en az **5**, tercihen **30+** gözlem gerekir.
-
-### Girdi: Filo Envanteri
-
-| sütun | açıklama |
-|---|---|
-| `hardware_type` | Donanım türü anahtarı |
-| `device_age_months` | Kohortun yaşı (ay) |
-| `quantity` | Bu yaştaki cihaz adedi |
-| `unit_cost_try` | Birim yedek parça maliyeti (TL) |
-| `holding_cost_rate` | Yıllık elde tutma maliyeti oranı (örn. 0.20) |
-| `order_cost_try` | Sipariş başına sabit maliyet (TL) |
-| `lead_time_days` | Tedarik süresi (gün) |
-| `current_spare_stock` | Mevcut yedek stok adedi |
-
-CSV veya XLSX. Türkçe Excel çıktılarındaki `;` ayracı otomatik tanınır.
-
-### API Uç Noktaları
-
-| Yöntem | Yol | İşlev |
-|---|---|---|
-| `GET` | `/api/health` | Sunucu durumu |
-| `GET` | `/api/hardware-profiles` | Sentetik veri profilleri (referans) |
-| `POST` | `/api/sample-data` | Sentetik veri üretir (`n_samples_per_type`, `seed`) |
-| `POST` | `/api/upload/{dataset}` | CSV/XLSX yükler, doğrular, kayıtları döndürür |
-| `POST` | `/api/analyze` | Weibull + EOQ zinciri; tüm panel verisi |
-| `POST` | `/api/analyze/export.csv` | Sonuç tablosunu CSV indirir |
-
-`{dataset}` = `failure_history` veya `fleet_inventory`.
-
-### `/api/analyze` yanıt yapısı
-
-```
-{
-  parameters      : { service_level, annual_horizon_months, hazard_curve_max_age_months }
-  weibull_params  : [ { hardware_type, weibull_shape_k, weibull_scale_lambda, ... } ]
-  results         : [ DecisionRow ]      ← tablo satırları (26 alan)
-  kpi             : { toplam beklenen arıza, kritik uyarı sayısı, maliyet, ... }
-  hazard_curves   : [ { hardware_type, points: [{age_months, hazard_rate, reliability}] } ]
-  eoq_curves      : [ { hardware_type, economic_order_quantity, points: [...] } ]
-  cohort_detail   : [ { device_age_months, quantity, failure_probability, ... } ]
-  warnings        : [ { hardware_type, message } ]
-}
-```
+| `POST /api/auth/token` · `GET /api/auth/me` | Giriş ve profil |
+| `GET /api/sites` · `/api/categories` | Yerleşkeler, kategori politikaları |
+| `GET/POST✱/PATCH✱/DELETE✱ /api/catalog` | Kalem CRUD (silme = pasifleştirme) |
+| `GET /api/parameters` · `PUT✱ /api/parameters/{category}` | Kategori politikaları |
+| `GET /api/inventory` | Yerleşke bazlı stok |
+| `GET /api/analysis/catalog` · `/api/analysis/overview` | Çok kategorili analiz |
+| `POST✱ /api/stock-entries` | Stok girişi (+ sipariş kapatma) |
+| `GET /api/orders` · `/api/orders/board` | Liste ve Kanban |
+| `POST✱ /api/orders/generate` · `/api/orders/{id}/transition` | Öneri üret, durum geçir |
+| `GET /api/events` · `/api/events/pareto` · `POST✱ /api/events` | Kök neden |
+| `GET✱ /api/audit` | Denetim izi |
 
 ---
 
-## 7. Frontend Veri Akışı
+## 9. Frontend
 
-Tüm durum tek bir **Zustand** deposunda (`src/store/useKdsStore.ts`):
+**8 sayfa:** Genel Özet · Envanter · Sipariş Takip (Kanban) · Kök Neden ·
+CSV Analizi · Stok Girişi✱ · Katalog & Parametre✱ · Giriş
 
-```
-Veri girdisi (demo üret / dosya yükle)
-   → failureHistory + fleetInventory
-   → runAnalysis()  POST /api/analyze
-   → analysis (AnalyzeResponse)
-   → KPI kartları, grafikler, tablo bu tek kaynaktan beslenir
-```
+**Üç store:** `useAuthStore` (jeton, rol), `useCatalogStore` (yerleşke filtresi,
+analiz, pano, Pareto), `useKdsStore` (v1 CSV akışı). Hepsi aynı korumaları uygular:
 
-**Dinamik güncelleme** üç ayrıntı içerir:
+1. **Debounce** — kaydırıcı sürüklenirken her ara değer için istek atılmaz (450 ms).
+2. **Yarış durumu koruması** — her istek türü için artan sıra numarası; yalnızca en
+   son isteğin yanıtı yazılır.
+3. **Kesintisiz görünüm** — yenilenirken eldeki veri ekranda kalır, yalnızca soluklaşır.
 
-1. **Debounce (450 ms):** kaydırıcı sürüklenirken her ara değer için istek atılmaz.
-2. **Yarış durumu koruması:** her isteğe artan sıra numarası verilir; yalnızca en
-   son başlatılan isteğin yanıtı yazılır, geç dönen eski yanıtlar yok sayılır.
-3. **Kesintisiz görünüm:** yeniden hesap sırasında eldeki sonuç ekranda kalır,
-   yalnızca hafifçe soluklaşır — grafikler boşalıp dolmadığı için titreme olmaz.
+**Dikkat edilmesi gereken tuzak:** Zustand seçicisi içinde nesne/dizi **üretilmez**.
+Anlık görüntüler `Object.is` ile karşılaştırıldığından her çağrıda yeni nesne dönmek
+sonsuz render döngüsüne yol açar. Ham değer seçilip eşleme `useMemo`'ya alınmalıdır.
+(Bu hata bir kez yapıldı, tip denetiminden geçti ve ancak tarayıcıda yakalandı.)
 
-Bileşenler yalnızca ihtiyaç duydukları alana abone olur; bir KPI değiştiğinde
-tablo/grafikler gereksiz yere yeniden render edilmez.
+**Rol koruması:** `RequireAuth` kabuğun *dışında* (giriş ekranına yönlendirir),
+`RequireAdmin` kabuğun *içinde* (mesajı navigasyonla birlikte gösterir; aksi halde
+görüntüleyici boş ekranda mahsur kalırdı).
 
----
-
-## 8. Örnek Çıktı (sentetik veri, tohum 42, servis seviyesi %95)
-
-| Donanım Türü | k | λ (ay) | Bekl. Arıza | Q* | Güv. St. | ROP | Stok | Durum |
-|---|---|---|---|---|---|---|---|---|
-| UPS Bataryası | 2,66 | 30,5 | 57,1 | 10,4 | 3,6 | 8,9 | 9 | **SINIRDA** |
-| Sunucu HDD | 1,92 | 42,0 | 55,0 | 9,6 | 2,9 | 6,1 | 10 | Yeterli |
-| Ofis PC – Güç Kaynağı | 1,62 | 54,1 | 39,2 | 13,2 | 1,7 | 2,7 | 11 | Yeterli |
-| Sunucu SSD | 1,71 | 59,8 | 31,0 | 6,3 | 2,1 | 3,8 | 8 | Yeterli |
-| RAM Modülü | 1,25 | 73,1 | 14,7 | 7,5 | 1,2 | 1,8 | 6 | Yeterli |
-| Ağ Anahtarı (Switch) | 2,50 | 96,7 | 7,1 | 2,5 | 1,1 | 1,6 | 10 | Yeterli |
-
-**Servis seviyesi duyarlılığı:** %95 → %99 çekildiğinde toplam güvenlik stoku
-12,6 → 17,8 adede çıkar ve UPS Bataryası `SINIRDA` durumundan `SİPARİŞ
-TETİKLENMELİ` durumuna geçer (SS 3,6 → 5,1; ROP 8,9 → 10,4). KDS'nin yönetime
-sunduğu ödünleşim budur: daha yüksek hizmet güvencesi = daha fazla bağlı sermaye.
+**Envanter tablosunda iki görünüm:** *Basit* (Min-Max: "şu seviyeye düşünce şu
+seviyeye kadar doldur") ve *Teknik* (talep tahmini, güvenlik stoku, politika).
+Depo sorumlusuna z = 1,645 göstermek bilgi değil gürültüdür.
 
 ---
 
-## 9. Teknoloji Yığını (kurulu sürümler)
+## 10. Örnek Çıktı (sentetik veri, varsayılan tohum)
+
+- 3 yerleşke × 26 kalem = **78 kalem-yerleşke**, 7 kategori
+- Toplam stok değeri ≈ **3,5 milyon TL**
+- Sipariş eşiği aşan: **38 kalem**, bunlardan **20'si hayati**
+- ABC dağılımı: A 33 kalem / %81 değer · B 22 / %14 · C 23 / %5 (ders kitabı Pareto)
+- Kök neden: 48 olay; hayati azınlık **Yöntem + İnsan** (~%65)
+
+**Ucuz-ama-hayati örneği:** Baret birim maliyeti 380 TL olduğu için ABC'de **C**
+sınıfındadır, ama VED'de **Hayati**'dir → sistem en yüksek eylem önceliğine çıkarır.
+Yalnızca ABC'ye bakan bir politika bu kalemi ihmal ederdi.
+
+---
+
+## 11. Teknoloji Yığını (kurulu sürümler)
 
 **Backend** — Python 3.12.10
-`fastapi 0.115.6` · `uvicorn 0.34.0` · `pydantic 2.10.4` · `numpy 2.2.1` ·
-`pandas 2.2.3` · `scipy 1.15.0` · `openpyxl 3.1.5` · `pytest 8.3.4`
+`fastapi 0.115.6` · `uvicorn 0.34.0` · `pydantic 2.10.4` · `SQLAlchemy 2.0.36` ·
+`PyJWT 2.10.1` · `bcrypt 4.2.1` · `numpy 2.2.1` · `pandas 2.2.3` · `scipy 1.15.0` ·
+`openpyxl 3.1.5` · `pytest 8.3.4`
 
 **Frontend** — Node 24.19
-`react 19.2.8` · `vite 6.4.3` · `typescript 5.9.3` · `tailwindcss 4.3.3` ·
-`recharts 2.15.4` · `zustand 5.0.14` · `axios 1.19.0` · `lucide-react 0.469.0`
+`react 19.2.8` · `react-router-dom 7.18.2` · `vite 6.4.3` · `typescript 5.9.3` ·
+`tailwindcss 4.3.3` · `recharts 2.15.4` · `zustand 5.0.14` · `axios 1.19.0` ·
+`lucide-react 0.469.0`
 
-> Tailwind **v4** kullanılıyor — yapılandırma `tailwind.config.js` yerine
-> `src/index.css` içindeki `@theme` bloğunda. Özel `btn` sınıfı `@utility` ile
-> tanımlı, çünkü v4'te `@apply` yalnızca gerçek utility'leri tanır.
+> Tailwind **v4**: yapılandırma `tailwind.config.js` yerine `src/index.css` içindeki
+> `@theme` bloğunda. Özel `btn` sınıfı `@utility` ile tanımlı, çünkü v4'te `@apply`
+> yalnızca gerçek utility'leri tanır.
 
 ---
 
-## 10. Çalıştırma
+## 12. Çalıştırma
 
 ```bash
-# Terminal 1 — hesaplama motoru
+# Terminal 1 — backend (açılışta şemayı kurar ve sentetik veriyi yükler)
 cd backend
 python -m venv venv
 venv\Scripts\activate
 pip install -r requirements.txt
 uvicorn app.main:app --reload --port 8000
+```
 
-# Terminal 2 — arayüz
+```bash
+# Terminal 2 — frontend
 cd frontend
 npm install
 npm run dev
 ```
 
 - Arayüz → http://localhost:5173
-- API dokümantasyonu (Swagger) → http://localhost:8000/docs
+- Swagger → http://localhost:8000/docs
 - Testler → `cd backend && venv\Scripts\python -m pytest`
+- Veritabanını sıfırla → `python -m app.db.seed --reset`
 
-Kolaylık için `baslat-backend.ps1` ve `baslat-frontend.ps1` betikleri de var.
-
----
-
-## 11. Doğrulama Durumu
-
-- **36/36 test geçiyor.** Hesaplama motoru (parametre kurtarma, olasılık sınırları,
-  monotonluk, hafızasızlık, kohort toplamı, EOQ minimumu, stok sınıflandırma,
-  servis duyarlılığı) + API sözleşmesi (uç noktalar, doğrulama hataları, CSV
-  dışa aktarım, yükle→analiz turu).
-- **TypeScript katı kipte hatasız** (`tsc -b`).
-- **Üretim derlemesi başarılı.** Çıktı üç parçaya bölünmüş: uygulama 238 kB,
-  grafik kütüphanesi 420 kB, diğer bağımlılıklar 57 kB.
-- **Uçtan uca akış tarayıcıda doğrulandı:** veri üretimi → analiz → 3 grafik →
-  tablo sıralaması → parametre değişiminde otomatik yeniden hesap. Servis seviyesi
-  %95→%99 değişiminde tek bir `/api/analyze` isteği gözlendi (debounce çalışıyor).
+**Demo hesapları:** `admin` / `admin123` (yönetici) · `izleyici` / `viewer123`
 
 ---
 
-## 12. Bilinen Sınırlamalar
+## 13. Doğrulama Durumu
 
-- Weibull parametreleri donanım türü başına tek dağılımla modellenir;
-  üretici/model bazında ayrıştırma yok.
-- Kohortların zamanla yaşlanması (renewal) tek periyotluk ufuklar için hesaplanır;
-  çok periyotlu Monte Carlo simülasyonu ileri geliştirme olarak öneriliyor.
-- **Kimlik doğrulama yok.** Kurum ağında yaygınlaştırılmadan önce LDAP/SSO
-  bütünleşmesi ve rol bazlı yetkilendirme gerekir.
-- **Kalıcılık yok.** Her istek durumsuz (stateless) çalışır; geçmiş analizler
-  saklanmaz. Karşılaştırma isteniyorsa veritabanı katmanı eklenmeli.
-- Gerçek veriyle kullanılmadan önce `data_generator.py` içindeki sentetik
-  parametreler gerçek CMMS/bakım kayıtlarıyla değiştirilmeli ve Weibull uyumu
-  (goodness-of-fit) yeniden doğrulanmalı.
-- Rapordaki grafikler matplotlib ile üretildi; **arayüzün ekran görüntüsü
-  raporda yok** (eklenebilir).
+- **178/178 test geçiyor.** Hesaplama motoru (parametre kurtarma, olasılık sınırları,
+  monotonluk, hafızasızlık, EOQ minimumu, ABC eşikleri, Newsvendor kritik oranı,
+  FEFO, MRP offset), kalıcılık (seed bütünlüğü, yabancı anahtar kısıtları,
+  şifre/JWT), API sözleşmesi (rol ayrımı, durum geçişleri, stok girişi yan etkileri,
+  Pareto sıralaması).
+- **TypeScript katı kipte hatasız**; üretim derlemesi başarılı (3 chunk).
+- **Tarayıcıda uçtan uca doğrulandı:** giriş → 38 öneri üretimi → durum geçişi
+  (stok 1,6 → 16,1) → Pareto → rol ayrımı (görüntüleyici okuyor, eylem düğmesi
+  görmüyor). Konsol temiz.
 
 ---
 
-## 13. Rapor Üretimi (dikkat çekici ayrıntı)
+## 14. Bilinen Sınırlamalar
 
-`docs/` altındaki rapor **elle yazılmadı**. Rapordaki tüm sayısal değerler ve
-grafikler, çalışan API'ye yapılan gerçek isteklerin çıktısından okunur:
+- **Kimlik doğrulama PoC düzeyinde.** LDAP/SSO, çok faktörlü doğrulama, jeton iptali
+  ve şifre politikası yok. Jeton `localStorage`'da tutuluyor; üretimde httpOnly
+  çerez + CSRF koruması önerilir.
+- **Şema göçü aracı yok** (Alembic). Şema değişikliği veritabanının yeniden
+  kurulmasını gerektirir. Kurumsal dağıtımda PostgreSQL + Alembic.
+- **Geçmiş analiz anlık görüntüsü saklanmıyor**; yalnızca güncel durum ile olay ve
+  denetim kayıtları tutuluyor.
+- **MRP tek seviyeli**: ürün ağacı (BOM) patlatma ve kapasite planlama yok; proje
+  ihtiyaçları dışarıdan verilmeli.
+- Weibull parametreleri kalem başına tek dağılımla modelleniyor; üretici/model
+  bazında ayrıştırma yok.
+- Çok periyotlu (renewal) Monte Carlo simülasyonu ileri geliştirme.
+- **Tüm veriler sentetik**; gerçek CMMS/bakım kayıtlarıyla yeniden kalibre edilmeli
+  ve Weibull uyumu (goodness-of-fit) yeniden doğrulanmalı.
+
+---
+
+## 15. "Just in Time" Terminolojisi (rapor tutarlılığı için)
+
+Bu sistem **literal bir JIT (tam zamanında) üretim sistemi kurmaz**. Terim yalnızca
+iki bağlamda kullanılır:
+
+1. Yeniden sipariş noktasının **sürekli-gözden-geçirme tetikleme mantığı** — stok
+   eşiğe indiği anda sipariş açılır, sabit takvim beklenmez.
+2. Gıda gibi bozulabilir kategorilerde **sık ve küçük sipariş politikası** — bu bir
+   JIT iddiası değil, raf ömrü kısıtının doğal sonucu olarak stok devir hızının
+   yüksek tutulmasıdır.
+
+Tedarikçi entegrasyonu, çekme sistemi (kanban kartı) veya sıfır stok hedefi gibi JIT
+bileşenleri kapsam dışıdır.
+
+---
+
+## 16. Rapor Üretimi
+
+`docs/` altındaki 18 sayfalık rapor **elle yazılmaz**; tüm sayılar ve 8 şekil çalışan
+API'ye yapılan gerçek isteklerden üretilir:
 
 ```bash
-cd backend && venv\Scripts\python.exe ..\docs\generate_figures.py   # 4 şekil + analysis.json
-cd docs && npm install && npm run report                            # Word belgesi
+cd backend
+venv\Scripts\python.exe ..\docs\generate_figures.py
 ```
 
-Kod değişip sonuçlar değiştiğinde rapor yeniden üretilir ve kendiliğinden
-güncellenir — belge ile sistemin davranışı arasında sapma oluşamaz.
+```bash
+cd docs
+npm install
+npm run report
+```
 
-`matplotlib` bilerek `backend/requirements.txt` **dışında** tutuldu
-(`docs/requirements.txt` içinde): uygulamanın çalışma zamanı bağımlılığı değil,
-çünkü web sürümünde grafikleri tarayıcı çiziyor.
+Kod değişip sonuçlar değiştiğinde rapor yeniden üretilir ve kendiliğinden güncellenir;
+belge ile sistemin davranışı arasında sapma oluşamaz. `matplotlib` bilerek
+`backend/requirements.txt` dışındadır — uygulamanın çalışma zamanı bağımlılığı değil,
+yalnızca rapor aracıdır.
 
 ---
 
-## 14. Git Geçmişi
+## 17. Git Geçmişi
 
 ```
-ae91292  Web sürümünün proje raporunu ve üretim araçlarını ekle
-0675376  launch.json'daki desteklenmeyen cwd alanını npm --prefix ile değiştir
-f44ea42  Streamlit PoC'yi FastAPI + React web mimarisine taşı
+Faz 7     Dokümantasyon ve rapor güncellemesi
+Faz 5-6   Çok sayfalı arayüz, kimlik doğrulama ve yeni sayfalar
+Faz 3-4   Auth, repository katmanı ve v2 uç noktaları
+Faz 2     Kategori politika yönlendiricisi ve katalog zinciri
+Faz 0-1   Kalıcılık katmanı ve çok kategorili hesaplama motorları
+          Bağlam aktarımı için proje özeti
+          Web sürümünün proje raporu ve üretim araçları
+          Streamlit PoC'yi FastAPI + React web mimarisine taşı
 ```
 
-Depo `botas-kds-web/` klasöründe. `node_modules`, `venv` ve ara dosyalar
-`.gitignore` ile dışarıda.
+Depo `botas-kds-web/` klasöründe. `node_modules`, `venv` ve `*.db` `.gitignore` ile
+dışarıda tutuluyor.
