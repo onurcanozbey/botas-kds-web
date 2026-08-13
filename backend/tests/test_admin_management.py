@@ -262,7 +262,7 @@ def test_admin_can_add_a_site(api, admin):
     assert body["location"] == "Merkez / Sivas"
     assert body["depth"] == 0
 
-    assert len(api.get("/api/sites", headers=admin).json()) == 19
+    assert len(api.get("/api/sites", headers=admin).json()) == 24
 
 
 def test_child_site_reports_its_depth(api, admin):
@@ -360,3 +360,100 @@ def test_new_site_is_immediately_usable_for_a_user(api, admin):
     )
     assert response.status_code == 201, response.text
     assert response.json()["site_name"] == created["name"]
+
+
+# ---------------------------------------------------------------------------
+# Kurum şeması gruplaması
+# ---------------------------------------------------------------------------
+
+def test_sites_are_grouped_by_org_chart(api, admin):
+    """Birimler kurum şemasının üç başlığına doğru dağılmalı."""
+    sites = api.get("/api/sites", headers=admin).json()
+    by_code = {s["code"]: s for s in sites}
+
+    assert by_code["GM"]["org_group"] == "MERKEZ"
+    assert by_code["DGIPI"]["org_group"] == "MERKEZ"
+
+    assert by_code["PIBM"]["org_group"] == "SAHA"
+    assert by_code["DORTYOL"]["org_group"] == "SAHA"
+    assert by_code["EGE"]["org_group"] == "SAHA"
+
+    assert by_code["BIL"]["org_group"] == "ORTAKLIK"
+    assert by_code["TPIC"]["org_group"] == "ORTAKLIK"
+    assert by_code["TPIC_IST"]["org_group"] == "ORTAKLIK"
+    assert by_code["TANAP_KAM"]["org_group"] == "ORTAKLIK"
+
+
+def test_org_group_labels_match_the_org_chart_headings(api, admin):
+    sites = api.get("/api/sites", headers=admin).json()
+    labels = {s["org_group"]: s["org_group_label"] for s in sites}
+
+    assert labels["MERKEZ"] == "Genel Müdürlük ve Merkez Birimler"
+    assert labels["SAHA"] == "Bölge ve İşletme Müdürlükleri"
+    assert labels["ORTAKLIK"] == "Bağlı Ortaklıklar, İştirakler ve Proje Birimleri"
+
+
+def test_sites_are_returned_in_org_chart_order(api, admin):
+    """Liste sırası şemayla aynı olmalı: merkez → saha → ortaklıklar.
+
+    Arayüz grup başlıklarını sıradaki DEĞİŞİM noktasından üretiyor; sıra
+    karışırsa aynı başlık birden çok kez basılır.
+    """
+    groups = [s["org_group"] for s in api.get("/api/sites", headers=admin).json()]
+
+    first_seen = []
+    for group in groups:
+        if group not in first_seen:
+            first_seen.append(group)
+
+    assert first_seen == ["MERKEZ", "SAHA", "ORTAKLIK"]
+    # Her grup bitişik bir blok halinde olmalı (araya başka grup girmemeli).
+    assert len(first_seen) == len({*groups})
+
+
+def test_child_units_follow_their_parent(api, admin):
+    """Alt birim, üstünün hemen ardından gelmeli — girinti anlamlı olsun."""
+    sites = api.get("/api/sites", headers=admin).json()
+    codes = [s["code"] for s in sites]
+
+    assert codes.index("DORTYOL") == codes.index("PIBM") + 1
+    assert codes.index("DGIPI") == codes.index("GM") + 1
+    # TPIC'in iki ofisi ardışık gelmeli.
+    assert codes.index("TPIC_ANK") == codes.index("TPIC") + 1
+    assert codes.index("TPIC_IST") == codes.index("TPIC") + 2
+
+
+def test_tpic_offices_are_nested_under_tpic(api, admin):
+    sites = api.get("/api/sites", headers=admin).json()
+    by_code = {s["code"]: s for s in sites}
+
+    assert by_code["TPIC_ANK"]["parent_id"] == by_code["TPIC"]["id"]
+    assert by_code["TPIC_ANK"]["depth"] == 1
+    assert by_code["TPIC_IST"]["depth"] == 1
+    assert by_code["TPIC"]["depth"] == 0
+
+
+def test_partnership_units_do_not_stock_field_materials(api, admin):
+    """Bir ofiste kaynak elektrodu ya da boru segmanı aranmaz."""
+    from app.core.data_generator import categories_for_site
+
+    for site_type in ("BAGLI_ORTAKLIK", "ISTIRAK", "OFIS"):
+        categories = categories_for_site(site_type)
+        assert "Insaat_Malzemeleri" not in categories
+        assert "IT_Donanim" in categories
+
+
+def test_new_site_types_have_a_scale_factor(api, admin):
+    """Ölçek tablosunda eksik bir tür, sentetik veriyi sessizce bozardı."""
+    from app.core.data_generator import SITE_TYPE_SCALE
+    from app.core.enums import SiteType
+
+    for site_type in SiteType:
+        assert site_type.value in SITE_TYPE_SCALE, site_type.value
+
+
+def test_every_site_type_belongs_to_a_group(api, admin):
+    from app.core.enums import SITE_TYPE_GROUP, SiteType
+
+    for site_type in SiteType:
+        assert site_type.value in SITE_TYPE_GROUP, site_type.value

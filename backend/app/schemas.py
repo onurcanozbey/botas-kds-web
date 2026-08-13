@@ -399,6 +399,10 @@ class SiteOut(BaseModel):
     is_active: bool
     #: Hiyerarşideki derinlik (0 = üst birim). Arayüz girintileme için kullanır.
     depth: int = 0
+    #: Kurum şemasındaki üst düzey grup. Birim TÜRÜNDEN türetilir, ayrıca
+    #: saklanmaz; iki alanın birbiriyle çelişmesi mümkün olmasın diye.
+    org_group: str = "SAHA"
+    org_group_label: str = ""
 
 
 SiteTypeLiteral = Literal[
@@ -407,6 +411,10 @@ SiteTypeLiteral = Literal[
     "BOLGE_MUDURLUGU",
     "ISLETME_MUDURLUGU",
     "TERMINAL",
+    "BAGLI_ORTAKLIK",
+    "ISTIRAK",
+    "OFIS",
+    "PROJE_BIRIMI",
 ]
 
 

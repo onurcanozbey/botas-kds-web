@@ -291,6 +291,42 @@ SITES: list[dict] = [
         "site_type": SiteType.ISLETME_MUDURLUGU.value,
         "city": "Diyarbakır", "district": "Bağlar", "parent": None,
     },
+
+    # --- Bağlı ortaklıklar, iştirakler ve proje birimleri -------------------
+    #
+    # Bunlar saha işletmesi değil, şirket/ofis niteliğinde birimler. Envanter
+    # profilleri de buna göre: ofis donanımı ve gıda var, kaynak elektrodu
+    # ve boru segmanı yok.
+    {
+        "code": "BIL", "name": "BOTAŞ International A.Ş. Genel Müdürlüğü",
+        "site_type": SiteType.BAGLI_ORTAKLIK.value,
+        "city": "Ankara", "district": "Gölbaşı", "parent": None,
+        "description": "Uluslararası boru hattı projeleri (bağlı ortaklık)",
+    },
+    {
+        "code": "TPIC", "name": "Turkish Petroleum International A.Ş.",
+        "site_type": SiteType.ISTIRAK.value,
+        "city": "Ankara", "district": "Gölbaşı", "parent": None,
+        "description": "Petrol arama, sondaj ve mühendislik hizmetleri (iştirak)",
+    },
+    {
+        "code": "TPIC_ANK", "name": "TPIC Ankara Merkez Ofisi",
+        "site_type": SiteType.OFIS.value,
+        "city": "Ankara", "district": "Gölbaşı", "parent": "TPIC",
+        "description": "TPIC merkez ofisi",
+    },
+    {
+        "code": "TPIC_IST", "name": "TPIC İstanbul Ofisi",
+        "site_type": SiteType.OFIS.value,
+        "city": "İstanbul", "district": "Yeşilköy", "parent": "TPIC",
+        "description": "TPIC İstanbul temsilciliği",
+    },
+    {
+        "code": "TANAP_KAM", "name": "TANAP Kamulaştırma Direktörlüğü",
+        "site_type": SiteType.PROJE_BIRIMI.value,
+        "city": "Ankara", "district": "Çankaya", "parent": None,
+        "description": "TANAP güzergâhı kamulaştırma işlemleri (proje birimi)",
+    },
 ]
 
 #: Birim türüne göre hangi malzeme kategorilerinin bulundurulduğu.
@@ -320,6 +356,27 @@ SITE_TYPE_CATEGORIES: dict[str, list[str]] = {
     SiteType.TERMINAL.value: [
         Category.PPE.value, Category.INSAAT_MALZEMELERI.value,
         Category.ELEKTRONIK.value, Category.GIDA.value,
+    ],
+    # Bağlı ortaklık ve iştirakler şirket merkezi niteliğinde: ofis
+    # donanımı ve gıda var, saha malzemesi (kaynak elektrodu, boru
+    # segmanı) yok.
+    SiteType.BAGLI_ORTAKLIK.value: [
+        Category.IT_DONANIM.value, Category.PC_PARCALARI.value,
+        Category.ELEKTRONIK.value, Category.MOBILYA.value, Category.GIDA.value,
+    ],
+    SiteType.ISTIRAK.value: [
+        Category.IT_DONANIM.value, Category.PC_PARCALARI.value,
+        Category.ELEKTRONIK.value, Category.MOBILYA.value, Category.GIDA.value,
+    ],
+    SiteType.OFIS.value: [
+        Category.IT_DONANIM.value, Category.PC_PARCALARI.value,
+        Category.ELEKTRONIK.value, Category.MOBILYA.value,
+    ],
+    # Proje birimi ofis ağırlıklı ama saha keşfi de yapıyor: koruyucu
+    # ekipman bulunduruyor, inşaat malzemesi bulundurmuyor.
+    SiteType.PROJE_BIRIMI.value: [
+        Category.IT_DONANIM.value, Category.PC_PARCALARI.value,
+        Category.ELEKTRONIK.value, Category.PPE.value,
     ],
 }
 
@@ -593,6 +650,10 @@ SITE_TYPE_SCALE: dict[str, float] = {
     SiteType.BOLGE_MUDURLUGU.value: 0.70,
     SiteType.ISLETME_MUDURLUGU.value: 0.45,
     SiteType.TERMINAL.value: 0.35,
+    SiteType.BAGLI_ORTAKLIK.value: 0.50,
+    SiteType.ISTIRAK.value: 0.40,
+    SiteType.OFIS.value: 0.25,
+    SiteType.PROJE_BIRIMI.value: 0.30,
 }
 
 

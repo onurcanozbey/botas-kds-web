@@ -108,7 +108,7 @@ def test_sites_expose_hierarchy_and_location(api, super_admin):
     client, _ = api
     sites = client.get("/api/sites", headers=super_admin).json()
 
-    assert len(sites) == 18
+    assert len(sites) == 23
 
     terminal = next(s for s in sites if s["code"] == "DORTYOL")
     parent = next(s for s in sites if s["code"] == "PIBM")
@@ -186,7 +186,7 @@ def test_site_admin_analysis_is_scoped(api, ceyhan_admin):
 def test_super_admin_sees_every_site(api, super_admin):
     client, _ = api
     body = client.get("/api/analysis/catalog", headers=super_admin).json()
-    assert body["kpi"]["site_count"] == 18
+    assert body["kpi"]["site_count"] == 23
 
 
 def test_site_admin_order_board_is_scoped(api, ceyhan_admin, super_admin):
@@ -510,7 +510,7 @@ def test_overview_is_scoped_to_own_site_for_site_admin(api, ceyhan_admin, super_
 
     assert len(scoped["sites"]) == 1
     assert scoped["sites"][0]["site_code"] == "PIBM"
-    assert len(everything["sites"]) == 18
+    assert len(everything["sites"]) == 23
 
     # KPI de daraltılmış olmalı; yalnızca liste kırpılmış olsaydı toplam
     # stok değeri hâlâ kurum genelini gösterirdi.
@@ -554,7 +554,7 @@ def test_site_list_requires_authentication(api, super_admin):
     client, _ = api
 
     assert client.get("/api/sites").status_code == 401
-    assert len(client.get("/api/sites", headers=super_admin).json()) == 18
+    assert len(client.get("/api/sites", headers=super_admin).json()) == 23
 
 
 # ---------------------------------------------------------------------------

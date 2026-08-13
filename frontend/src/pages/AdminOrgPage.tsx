@@ -18,7 +18,7 @@
  * tanımın pasifleştirilmesini de reddediyor.
  */
 
-import { useCallback, useEffect, useState } from 'react'
+import { Fragment, useCallback, useEffect, useState } from 'react'
 import { Building2, Layers, Plus, Power, RefreshCw } from 'lucide-react'
 import {
   createCategory,
@@ -74,12 +74,39 @@ const POLICY_OPTIONS: Array<{
   },
 ]
 
-const SITE_TYPE_OPTIONS: Array<{ value: SiteType; label: string }> = [
-  { value: 'GENEL_MUDURLUK', label: 'Genel Müdürlük' },
-  { value: 'DAIRE_BASKANLIGI', label: 'Daire Başkanlığı' },
-  { value: 'BOLGE_MUDURLUGU', label: 'Bölge Müdürlüğü' },
-  { value: 'ISLETME_MUDURLUGU', label: 'İşletme Müdürlüğü' },
-  { value: 'TERMINAL', label: 'Terminal' },
+/**
+ * Birim türleri, ait oldukları kurum grubuna göre gruplanmış olarak
+ * sunulur. Grup, türden TÜRETİLİR — kullanıcı ayrıca seçmez; iki alanın
+ * birbiriyle çelişmesi mümkün olmasın diye.
+ */
+const SITE_TYPE_GROUPS: Array<{
+  group: string
+  options: Array<{ value: SiteType; label: string }>
+}> = [
+  {
+    group: 'Genel Müdürlük ve Merkez Birimler',
+    options: [
+      { value: 'GENEL_MUDURLUK', label: 'Genel Müdürlük' },
+      { value: 'DAIRE_BASKANLIGI', label: 'Daire Başkanlığı' },
+    ],
+  },
+  {
+    group: 'Bölge ve İşletme Müdürlükleri',
+    options: [
+      { value: 'BOLGE_MUDURLUGU', label: 'Bölge Müdürlüğü' },
+      { value: 'ISLETME_MUDURLUGU', label: 'İşletme Müdürlüğü' },
+      { value: 'TERMINAL', label: 'Terminal' },
+    ],
+  },
+  {
+    group: 'Bağlı Ortaklıklar, İştirakler ve Proje Birimleri',
+    options: [
+      { value: 'BAGLI_ORTAKLIK', label: 'Bağlı Ortaklık' },
+      { value: 'ISTIRAK', label: 'İştirak' },
+      { value: 'OFIS', label: 'Ofis' },
+      { value: 'PROJE_BIRIMI', label: 'Proje Birimi' },
+    ],
+  },
 ]
 
 interface CategoryForm {
@@ -537,7 +564,7 @@ export function AdminOrgPage() {
       {/* ================= Bölgeler ================= */}
       <Card
         title="Bölgeler ve Birimler"
-        subtitle="BOTAŞ birim yapısı: Genel Müdürlük → Bölge Müdürlüğü → İşletme Müdürlüğü / Terminal."
+        subtitle="Kurum şeması üç bölümden oluşur: merkez birimler, saha müdürlükleri ve bağlı ortaklıklar. Bölüm, seçilen birim tipinden türetilir."
         actions={
           <button
             type="button"
@@ -609,10 +636,14 @@ export function AdminOrgPage() {
                   }
                   className="w-full cursor-pointer rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
                 >
-                  {SITE_TYPE_OPTIONS.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
+                  {SITE_TYPE_GROUPS.map((group) => (
+                    <optgroup key={group.group} label={group.group}>
+                      {group.options.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </optgroup>
                   ))}
                 </select>
                 <p className="mt-1 text-xs text-slate-500">
@@ -693,8 +724,22 @@ export function AdminOrgPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {sites.map((site) => (
-                  <tr key={site.id} className="hover:bg-slate-50">
+                {sites.map((site, index) => (
+                  <Fragment key={site.id}>
+                    {/* Grup başlığı: kurum şemasındaki üç bölüm. Sunucu
+                        birimleri zaten grup sırasına göre döndürdüğü için
+                        burada yalnızca değişim noktası yakalanıyor. */}
+                    {site.org_group !== sites[index - 1]?.org_group && (
+                      <tr className="bg-slate-50">
+                        <td
+                          colSpan={5}
+                          className="px-3 py-1.5 text-[11px] font-semibold tracking-wider text-slate-500 uppercase"
+                        >
+                          {site.org_group_label}
+                        </td>
+                      </tr>
+                    )}
+                  <tr className="hover:bg-slate-50">
                     <td className="px-3 py-2">
                       {/* Girinti hiyerarşiyi görünür kılar; `depth` sunucudan
                           geliyor, istemcide yeniden hesaplanmıyor. */}
@@ -735,6 +780,7 @@ export function AdminOrgPage() {
                       </button>
                     </td>
                   </tr>
+                  </Fragment>
                 ))}
               </tbody>
             </table>

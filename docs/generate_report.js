@@ -367,7 +367,7 @@ const section2 = [
   formula("│   ├── app/db/         SQLAlchemy modelleri (13 tablo), oturum, seed"),
   formula("│   ├── app/repositories/ Veri erişimi (rotalar buradan çağırır)"),
   formula("│   ├── app/schemas.py  Pydantic istek/yanıt sözleşmeleri"),
-  formula("│   └── tests/          288 test (pytest)"),
+  formula("│   └── tests/          296 test (pytest)"),
   formula("├── frontend/           React · Vite · TypeScript · Tailwind"),
   formula("│   └── src/            pages · components · store · api · types · lib"),
   formula("└── docs/               Bu rapor ve grafiklerini üreten script'ler"),
@@ -966,17 +966,24 @@ const section5b = [
       ),
   h2("6.4 Çoklu Yerleşke ve Kurum Yapısı"),
   p(
-    "Yerleşkeler BOTAŞ'ın gerçek birim yapısını üç seviyede modeller: Genel Müdürlük, "
-      + "Bölge Müdürlüğü ve İşletme Müdürlüğü / Terminal. Toplam 18 birim tanımlıdır ve her "
-      + "birim kendi üst birimine bağlanır (örneğin Dörtyol Terminali, Petrol İşletmeleri "
-      + "Bölge Müdürlüğü'ne). Hiyerarşi yalnızca sunum amaçlı değildir: arayüzdeki yerleşke "
-      + "seçicisi bağlılığı girintiyle gösterir ve kayıt formunda kullanıcı kendi birimini "
-      + "bu ağaç içinden seçer.",
+    "Yerleşkeler BOTAŞ'ın gerçek birim yapısını modeller. Toplam 23 birim, kurum "
+      + "şemasındaki üç bölüm altında toplanır: (1) Genel Müdürlük ve merkez birimler, "
+      + "(2) bölge ve işletme müdürlükleri, (3) bağlı ortaklıklar, iştirakler ve proje "
+      + "birimleri. Birimler kendi üst birimlerine bağlanır — Dörtyol Terminali Petrol "
+      + "İşletmeleri Bölge Müdürlüğü'ne, TPIC'in Ankara ve İstanbul ofisleri TPIC'e. "
+      + "Hiyerarşi yalnızca sunum amaçlı değildir: arayüzdeki birim seçicisi bağlılığı "
+      + "girintiyle gösterir ve yönetici hesap açarken kullanıcının birimini bu ağaç "
+      + "içinden seçer.",
+  ),
+  p(
+    "Bölüm, birimin TİPİNDEN türetilir; ayrı bir alan olarak saklanmaz. Aksi halde bir "
+      + "birim \"İşletme Müdürlüğü\" tipinde olup yanlışlıkla üçüncü bölüme yazılabilir ve "
+      + "iki alan birbiriyle çelişirdi.",
   ),
   p(
     "Her birim yalnızca kendi tipine uygun kategorileri stoklar; bir daire başkanlığında "
-      + "koruyucu ekipman veya inşaat malzemesi bulunmaz. Bu nedenle 18 birim × 26 kalemlik "
-      + "katalog 468 değil, 361 kalem-yerleşke kombinasyonu üretir. Stok kaydının varlığı "
+      + "koruyucu ekipman, bir ofiste kaynak elektrodu bulunmaz. Bu nedenle 23 birim × 26 "
+      + "kalemlik katalog 598 değil, 436 kalem-yerleşke kombinasyonu üretir. Stok kaydının varlığı "
       + "\"bu birim bu kalemi bulunduruyor\" anlamına gelir; kaydı olmayan kalem, stoğu sıfır "
       + "sayılıp yanlışlıkla sipariş eşiğinin altında görünmez.",
   ),
@@ -1193,7 +1200,7 @@ const section6 = [
   h1("7. Doğrulama ve Test"),
   h2("7.1 Otomatik Test Paketi"),
   p(
-    "Sistem 288 otomatik testle doğrulanmaktadır (Streamlit sürümünde 8, web sürümünün ilk " +
+    "Sistem 296 otomatik testle doğrulanmaktadır (Streamlit sürümünde 8, web sürümünün ilk " +
     "tesliminde 36 test vardı). Testler dört gruba " +
       "ayrılır: hesaplama motorunun matematiksel doğruluğu, kalıcılık şemasının bütünlüğü, " +
     "API'nin arayüzle olan sözleşmesi ve yetki kapsamının gerçekten zorlanıp zorlanmadığı.",
@@ -1219,11 +1226,11 @@ const section6 = [
   ),
   spacer(240),
   h2("7.2 Derleme ve Tip Güvenliği"),
-  bullet("288/288 test başarılı (pytest)."),
+  bullet("296/296 test başarılı (pytest)."),
   bullet("TypeScript derleyicisi katı (strict) kipte hatasız: kullanılmayan değişken, örtük any ve eksik null denetimi yok."),
   bullet("Üretim derlemesi başarılı; çıktı üç parçaya ayrılmıştır (uygulama 412 kB, grafik kütüphanesi 420 kB, diğer bağımlılıklar 57 kB). Nadiren değişen grafik kütüphanesinin ayrı tutulması, uygulama kodu güncellendiğinde tarayıcı önbelleğinin boşa çıkmasını engeller."),
   bullet("Uçtan uca akış tarayıcıda doğrulanmıştır: veri üretimi, analiz, grafiklerin çizimi, tablo sıralaması ve parametre değişiminde otomatik yeniden hesap."),
-  bullet("Rol ayrımı tarayıcıda doğrulanmıştır: saha kullanıcısı yalnızca kendi portalını görür ve adres çubuğundan analitik sayfaya gitmeye çalıştığında portalına yönlendirilir; yerleşke yöneticisinin Genel Özet'i 18 birim yerine yalnızca kendi birimini gösterir."),
+  bullet("Rol ayrımı tarayıcıda doğrulanmıştır: saha kullanıcısı yalnızca kendi portalını görür ve adres çubuğundan analitik sayfaya gitmeye çalıştığında portalına yönlendirilir; yerleşke yöneticisinin Genel Özet'i tüm birimler yerine yalnızca kendi birimini gösterir."),
   bullet("Talep akışının iki yanıt yolu tarayıcıda doğrulanmıştır: sipariş üretme yolu bir sipariş kaydı doğurup Kanban'a düşürdü; gerekçeyle kapatma yolunda açıklama girilene kadar onay düğmesi kapalı kaldı."),
   bullet("Kayıt ve onay zinciri tarayıcıda doğrulanmıştır: kayıt → onay bekliyor ekranı → onaysız giriş denemesinin reddi → yönetici onayı → başarılı giriş."),
   // Karşılaştırma tablosu on satırlıdır; sayfa ortasında başlarsa kötü
@@ -1250,7 +1257,7 @@ const section6 = [
       ["Referans veriler", "Kodda sabit", "Ürün, kategori ve bölge arayüzden yönetilir"],
       ["Sahadan girdi", "Yok", "Talep (ticket) akışı; iki yanıt yolu"],
       ["Sipariş", "Yalnızca uyarı metni", "Durum makineli iş akışı (Kanban); talepten de doğar"],
-      ["Test", "8 test", "288 test (motor · şema · API sözleşmesi · yetki kapsamı · yönetim)"],
+      ["Test", "8 test", "296 test (motor · şema · API sözleşmesi · yetki kapsamı · yönetim)"],
     ],
     [1700, 3630, 4030],
   ),

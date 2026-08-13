@@ -314,7 +314,7 @@ def test_catalog_analysis_covers_all_sites(api, viewer_headers):
     body = response.json()
     # Her yerleşkede her kalem taşınmadığı için kombinasyon sayısı
     # kartezyen çarpımdan azdır.
-    assert body["kpi"]["site_count"] == 18
+    assert body["kpi"]["site_count"] == 23
     assert body["kpi"]["category_count"] == 7
     assert 0 < len(body["decisions"]) < 18 * 26
     assert set(body["abc_distribution"]) == {"A", "B", "C"}
@@ -360,7 +360,7 @@ def test_overview_aggregates_all_sites(api, viewer_headers):
     client, _ = api
     body = client.get("/api/analysis/overview", headers=viewer_headers).json()
 
-    assert len(body["sites"]) == 18
+    assert len(body["sites"]) == 23
     assert body["kpi"]["total_stock_value_try"] > 0
     assert sum(s["item_count"] for s in body["sites"]) == body["kpi"]["item_count"]
 

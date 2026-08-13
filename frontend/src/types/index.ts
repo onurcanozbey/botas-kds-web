@@ -322,6 +322,13 @@ export type SiteType =
   | 'BOLGE_MUDURLUGU'
   | 'ISLETME_MUDURLUGU'
   | 'TERMINAL'
+  | 'BAGLI_ORTAKLIK'
+  | 'ISTIRAK'
+  | 'OFIS'
+  | 'PROJE_BIRIMI'
+
+/** Kurum şemasındaki üst düzey grup — birim türünden türetilir. */
+export type OrgGroup = 'MERKEZ' | 'SAHA' | 'ORTAKLIK'
 
 export interface Site {
   id: number
@@ -339,6 +346,9 @@ export interface Site {
   is_active: boolean
   /** Hiyerarşideki derinlik (0 = üst birim); girintileme için. */
   depth: number
+  /** Kurum şemasındaki üst düzey grup. Sunucuda türden türetilir. */
+  org_group: OrgGroup
+  org_group_label: string
 }
 
 export interface CategoryInfo {

@@ -30,7 +30,7 @@ Sistem daha sonra **yedi envanter kategorisine** genişletildi. Her kategori ken
 matematiğiyle hesaplanır (bkz. bölüm 5): arızalanan donanım Weibull+EOQ ile,
 bozulabilir gıda Newsvendor+FEFO ile, hayati koruyucu ekipman Min-Max ile, proje
 bazlı inşaat malzemesi MRP ile. Ayrıca kalıcı bir veri katmanı, BOTAŞ'ın gerçek
-**18 biriminden** oluşan hiyerarşik yerleşke yapısı, dört rollü yetkilendirme ve
+**23 biriminden** oluşan hiyerarşik yerleşke yapısı, dört rollü yetkilendirme ve
 bir sipariş iş akışı eklendi.
 
 Sonraki aşamada sisteme **sahadan girdi** yolu açıldı: kullanıcılar kendi birimleri
@@ -61,7 +61,7 @@ Proje **iki kez** teslim edildi:
 | Yerleşke | — | — | 3 (temsilî) | **18** (gerçek BOTAŞ birimleri) |
 | Rol | — | — | 2 (yönetici / görüntüleyici) | **4** (+ yerleşke yöneticisi, saha kullanıcısı) |
 | Kalıcılık | Yok | Yok | **Var** (11 tablo) | Var (**13 tablo**) |
-| Test | 8 | 36 | 178 | **288** |
+| Test | 8 | 36 | 178 | **296** |
 | Durum | **Silindi** (`botas_it_kds/`) | — | — | Aktif (`botas-kds-web/`) |
 
 İlk sürümde hesaplama mantığı ile arayüz aynı süreçte iç içeydi. Kavram kanıtı için
@@ -251,7 +251,7 @@ staj/
     │   │   └── data_generator · io_utils · timeutil
     │   ├── db/               models(13 tablo) · base · seed
     │   └── repositories/     catalog · inventory · orders · events · audit · tickets
-    ├── backend/tests/        288 test
+    ├── backend/tests/        296 test
     ├── frontend/src/
     │   ├── App.tsx           Router + rol bazlı yönlendirme + sayfa kabuğu
     │   ├── store/            useAuthStore · useCatalogStore · useTicketStore · useKdsStore
@@ -362,17 +362,17 @@ Depo sorumlusuna z = 1,645 göstermek bilgi değil gürültüdür.
 
 ## 10. Örnek Çıktı (sentetik veri, varsayılan tohum)
 
-- 18 birim × 26 kalem kataloğu → **361 kalem-yerleşke** kombinasyonu, 7 kategori
-  (her birim yalnızca kendi tipine uygun kategorileri stoklar; bu yüzden 18×26=468
-  değil 361)
-- Toplam stok değeri ≈ **28,4 milyon TL**
-- Sipariş eşiği aşan: **93 kalem**, bunlardan **56'sı hayati**
-- ABC dağılımı: A 179 kalem / %80,1 değer · B 97 / %15,0 · C 85 / %4,9
+- 23 birim × 26 kalem kataloğu → **436 kalem-yerleşke** kombinasyonu, 7 kategori
+  (her birim yalnızca kendi tipine uygun kategorileri stoklar; bu yüzden 23×26=598
+  değil 436)
+- Toplam stok değeri ≈ **31,4 milyon TL**
+- Sipariş eşiği aşan: **106 kalem**, bunlardan **62'si hayati**
+- ABC dağılımı: A 208 kalem / %80,0 değer · B 115 / %15,0 · C 113 / %5,0
   (ders kitabı Pareto)
 - Kök neden: 48 olay; hayati azınlık **Yöntem (%39,6) + İnsan (%37,5) + Makine
   (%14,6)** — kümülatif %80 eşiğini üç kategori açıklıyor
-- 5 örnek saha talebi (açık, incelemede, çözülmüş) ile 10 kullanıcı hesabı
-  (2'si onay bekleyen)
+- 5 örnek saha talebi (açık, incelemede, çözülmüş) ile 11 kullanıcı hesabı
+  (biri askıya alınmış — durum yönetimi denenebilsin diye)
 
 **Ucuz-ama-hayati örneği:** Baret birim maliyeti 380 TL olduğu için ABC'de **C**
 sınıfındadır, ama VED'de **Hayati**'dir → sistem en yüksek eylem önceliğine çıkarır.
@@ -435,7 +435,7 @@ npm run dev
 
 ## 13. Doğrulama Durumu
 
-- **288/288 test geçiyor.** Hesaplama motoru (parametre kurtarma, olasılık sınırları,
+- **296/296 test geçiyor.** Hesaplama motoru (parametre kurtarma, olasılık sınırları,
   monotonluk, hafızasızlık, EOQ minimumu, ABC eşikleri, Newsvendor kritik oranı,
   FEFO, MRP offset), kalıcılık (seed bütünlüğü, yabancı anahtar kısıtları,
   şifre/JWT), API sözleşmesi (durum geçişleri, stok girişi yan etkileri, Pareto

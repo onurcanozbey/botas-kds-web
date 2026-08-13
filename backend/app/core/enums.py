@@ -182,10 +182,10 @@ class SiteType(str, Enum):
     """Organizasyon birimi türü.
 
     BOTAŞ örgüt yapısı hiyerarşiktir: terminaller bağlı oldukları bölge
-    müdürlüğü altında yer alır. Tür bilgisi hem hiyerarşinin gösterimi hem
-    de hangi malzeme kategorilerinin o birimde bulunacağı için kullanılır
-    (bir genel müdürlükte kaynak elektrodu, bir terminalde ofis mobilyası
-    aranmaz).
+    müdürlüğü altında, ofisler bağlı oldukları iştirak altında yer alır.
+    Tür bilgisi hem hiyerarşinin gösterimi hem de hangi malzeme
+    kategorilerinin o birimde bulunacağı için kullanılır (bir genel
+    müdürlükte kaynak elektrodu, bir terminalde ofis mobilyası aranmaz).
     """
 
     GENEL_MUDURLUK = "GENEL_MUDURLUK"
@@ -193,6 +193,14 @@ class SiteType(str, Enum):
     BOLGE_MUDURLUGU = "BOLGE_MUDURLUGU"
     ISLETME_MUDURLUGU = "ISLETME_MUDURLUGU"
     TERMINAL = "TERMINAL"
+    #: Sermayesinin çoğunluğu BOTAŞ'a ait şirket (ör. BOTAŞ International).
+    BAGLI_ORTAKLIK = "BAGLI_ORTAKLIK"
+    #: BOTAŞ'ın pay sahibi olduğu şirket (ör. TPIC).
+    ISTIRAK = "ISTIRAK"
+    #: Bir bağlı ortaklık/iştirakin şehir ofisi.
+    OFIS = "OFIS"
+    #: Belirli bir projeye bağlı, süreli birim (ör. TANAP Kamulaştırma).
+    PROJE_BIRIMI = "PROJE_BIRIMI"
 
 
 SITE_TYPE_LABELS: dict[str, str] = {
@@ -201,7 +209,61 @@ SITE_TYPE_LABELS: dict[str, str] = {
     SiteType.BOLGE_MUDURLUGU: "Bölge Müdürlüğü",
     SiteType.ISLETME_MUDURLUGU: "İşletme Müdürlüğü",
     SiteType.TERMINAL: "Terminal",
+    SiteType.BAGLI_ORTAKLIK: "Bağlı Ortaklık",
+    SiteType.ISTIRAK: "İştirak",
+    SiteType.OFIS: "Ofis",
+    SiteType.PROJE_BIRIMI: "Proje Birimi",
 }
+
+
+class OrgGroup(str, Enum):
+    """Kurum şemasındaki üst düzey gruplama.
+
+    Birimler arayüzde ve raporda bu üç başlık altında toplanır. Grup, birim
+    TÜRÜNDEN TÜRETİLİR; ayrı bir sütun olarak saklanmaz. Aksi halde bir
+    birim "İşletme Müdürlüğü" tipinde olup yanlışlıkla "Bağlı Ortaklıklar"
+    grubuna yazılabilir ve iki alan birbiriyle çelişirdi.
+    """
+
+    MERKEZ = "MERKEZ"
+    SAHA = "SAHA"
+    ORTAKLIK = "ORTAKLIK"
+
+
+ORG_GROUP_LABELS: dict[str, str] = {
+    OrgGroup.MERKEZ: "Genel Müdürlük ve Merkez Birimler",
+    OrgGroup.SAHA: "Bölge ve İşletme Müdürlükleri",
+    OrgGroup.ORTAKLIK: "Bağlı Ortaklıklar, İştirakler ve Proje Birimleri",
+}
+
+#: Birim türü → üst düzey grup. Tek yönlü ve tam: her tür bir gruba düşer.
+SITE_TYPE_GROUP: dict[str, str] = {
+    SiteType.GENEL_MUDURLUK.value: OrgGroup.MERKEZ.value,
+    SiteType.DAIRE_BASKANLIGI.value: OrgGroup.MERKEZ.value,
+    SiteType.BOLGE_MUDURLUGU.value: OrgGroup.SAHA.value,
+    SiteType.ISLETME_MUDURLUGU.value: OrgGroup.SAHA.value,
+    SiteType.TERMINAL.value: OrgGroup.SAHA.value,
+    SiteType.BAGLI_ORTAKLIK.value: OrgGroup.ORTAKLIK.value,
+    SiteType.ISTIRAK.value: OrgGroup.ORTAKLIK.value,
+    SiteType.OFIS.value: OrgGroup.ORTAKLIK.value,
+    SiteType.PROJE_BIRIMI.value: OrgGroup.ORTAKLIK.value,
+}
+
+#: Grupların gösterim sırası — kurum şemasındaki sırayla aynı.
+ORG_GROUP_ORDER: tuple[str, ...] = (
+    OrgGroup.MERKEZ.value,
+    OrgGroup.SAHA.value,
+    OrgGroup.ORTAKLIK.value,
+)
+
+
+def group_for_site_type(site_type: str) -> str:
+    """Birim türünün ait olduğu üst düzey grup.
+
+    Tanınmayan tür saha grubuna düşer: yeni bir tür eklenip bu tabloya
+    yazılmayı unutursa birim listeden kaybolmasın, en olası yerde görünsün.
+    """
+    return SITE_TYPE_GROUP.get(site_type, OrgGroup.SAHA.value)
 
 
 class UserRole(str, Enum):

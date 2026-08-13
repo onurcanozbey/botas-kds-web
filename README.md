@@ -26,7 +26,7 @@ botas-kds-web/
 
 Sistem yedi envanter kategorisini (IT donanımı, PC parçaları, elektronik, gıda,
 mobilya, koruyucu ekipman, inşaat malzemeleri) **beş farklı hesaplama motoruyla**
-yönetir, BOTAŞ'ın **18 birimini** ayrı ayrı izler ve hesap sonucunu bir sipariş iş
+yönetir, BOTAŞ'ın **23 birimini** ayrı ayrı izler ve hesap sonucunu bir sipariş iş
 akışına bağlar.
 
 Sisteme iki yönden girdi akar:
@@ -143,7 +143,7 @@ cd backend
 venv\Scripts\python -m pytest
 ```
 
-288 test dört katmanı kapsar:
+296 test dört katmanı kapsar:
 
 - **Hesaplama motoru** — parametre kurtarma, olasılık sınırları, monotonluk, EOQ
   minimumu, ABC eşikleri, Newsvendor kritik oranı, FEFO, MRP planı.
@@ -165,21 +165,38 @@ tüm sayılar ve grafikler çalışan API'nin gerçek çıktısından okunur. Ay
 
 ## Organizasyon Yapısı ve Roller
 
-Yerleşkeler gerçek BOTAŞ birim yapısını üç seviyede modeller:
+Yerleşkeler gerçek BOTAŞ birim yapısını **üç bölüm** halinde modeller (23 birim):
 
 ```
-BOTAŞ Genel Müdürlüğü
-└── Doğal Gaz İletim ve Piyasa İşlemleri Daire Başkanlığı
-Petrol İşletmeleri Bölge Müdürlüğü
-└── Dörtyol Terminali
-LNG İşletme Müdürlüğü
-Doğal Gaz İletim I–IV. Bölge Müdürlükleri
-Tuz Gölü · Silivri · Trakya · Ege · Güney Marmara ·
-Akdeniz · Orta Anadolu · Karadeniz · Güneydoğu Anadolu İşletme Müdürlükleri
+1. Genel Müdürlük ve Merkez Birimler
+   BOTAŞ Genel Müdürlüğü (Bilkent / Ankara)
+   └── Doğal Gaz İletim ve Piyasa İşlemleri Daire Başkanlığı (Yapracık / Ankara)
+
+2. Bölge ve İşletme Müdürlükleri
+   Petrol İşletmeleri Bölge Müdürlüğü (Ceyhan / Adana)
+   └── Dörtyol Terminali (Dörtyol / Hatay)
+   LNG İşletme Müdürlüğü (Marmaraereğlisi / Tekirdağ)
+   Doğal Gaz İletim I–IV. Bölge Müdürlükleri
+     (Yapracık/Ankara · Pendik/İstanbul · Kocasinan/Kayseri · Erzurum)
+   Tuz Gölü · Silivri · Trakya · Ege · Güney Marmara · Akdeniz ·
+   Orta Anadolu · Karadeniz · Güneydoğu Anadolu İşletme Müdürlükleri
+
+3. Bağlı Ortaklıklar, İştirakler ve Proje Birimleri
+   BOTAŞ International A.Ş. Genel Müdürlüğü (Gölbaşı / Ankara)
+   Turkish Petroleum International A.Ş. (Gölbaşı / Ankara)
+   ├── TPIC Ankara Merkez Ofisi (Gölbaşı / Ankara)
+   └── TPIC İstanbul Ofisi (Yeşilköy / İstanbul)
+   TANAP Kamulaştırma Direktörlüğü (Çankaya / Ankara)
 ```
 
-Her birim yalnızca kendi tipine uygun kategorileri stoklar; örneğin bir daire
-başkanlığında koruyucu ekipman ve inşaat malzemesi bulunmaz.
+Bölüm, birimin **tipinden türetilir** (Genel Müdürlük/Daire Başkanlığı → 1;
+Bölge/İşletme Müdürlüğü, Terminal → 2; Bağlı Ortaklık, İştirak, Ofis, Proje
+Birimi → 3). Ayrı bir alan olarak saklanmaz — aksi halde bir birim "İşletme
+Müdürlüğü" tipinde olup yanlışlıkla üçüncü bölüme yazılabilir ve iki alan
+birbiriyle çelişirdi.
+
+Her birim yalnızca kendi tipine uygun kategorileri stoklar; bir daire
+başkanlığında koruyucu ekipman, bir ofiste kaynak elektrodu bulunmaz.
 
 ### Rol matrisi
 
@@ -454,7 +471,7 @@ backend/app/
 ├── repositories/           Veri erişimi (route'lar buradan çağırır)
 │                           catalog · inventory · orders · events · audit
 │                           tickets · users
-└── tests/                  288 test (pytest)
+└── tests/                  296 test (pytest)
 
 frontend/src/
 ├── App.tsx                 Router, rol bazlı yönlendirme ve sayfa kabuğu

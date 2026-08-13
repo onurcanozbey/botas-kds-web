@@ -17,7 +17,13 @@ from __future__ import annotations
 
 from sqlalchemy.orm import Session
 
-from ..core.enums import SITE_TYPE_LABELS, label_for
+from ..core.enums import (
+    ORG_GROUP_LABELS,
+    ORG_GROUP_ORDER,
+    SITE_TYPE_LABELS,
+    group_for_site_type,
+    label_for,
+)
 from ..repositories import inventory as inventory_repo
 from ..schemas import SiteOut
 
@@ -50,8 +56,9 @@ def build_site_list(session: Session, *, include_inactive: bool = False) -> list
             guard += 1
         return depth
 
-    return [
-        SiteOut(
+    def to_out(site) -> SiteOut:
+        group = group_for_site_type(site.site_type)
+        return SiteOut(
             id=site.id,
             code=site.code,
             name=site.name,
@@ -65,6 +72,34 @@ def build_site_list(session: Session, *, include_inactive: bool = False) -> list
             description=site.description,
             is_active=site.is_active,
             depth=depth_of(site),
+            org_group=group,
+            org_group_label=label_for(group, ORG_GROUP_LABELS),
         )
-        for site in sites
-    ]
+
+    rows = [to_out(site) for site in sites]
+
+    # Kurum şemasındaki sırayla döndür: önce merkez birimler, sonra saha,
+    # en sonda ortaklıklar. Grup içinde alt birimler üstlerinin hemen
+    # ardından gelir ki arayüzdeki girinti anlamlı olsun.
+    order = {group: index for index, group in enumerate(ORG_GROUP_ORDER)}
+    by_parent: dict[int | None, list[SiteOut]] = {}
+    for row in rows:
+        by_parent.setdefault(row.parent_id, []).append(row)
+
+    ordered: list[SiteOut] = []
+
+    def emit(row: SiteOut) -> None:
+        ordered.append(row)
+        for child in by_parent.get(row.id, []):
+            emit(child)
+
+    for row in sorted(
+        by_parent.get(None, []), key=lambda r: (order.get(r.org_group, 99), r.id)
+    ):
+        emit(row)
+
+    # Üstü listede olmayan (pasifleştirilmiş üst birim) kayıtlar düşmesin.
+    seen = {r.id for r in ordered}
+    ordered.extend(r for r in rows if r.id not in seen)
+
+    return ordered
