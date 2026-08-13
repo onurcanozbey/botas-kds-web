@@ -892,3 +892,30 @@ class AuditLogOut(BaseModel):
     entity_type: str
     entity_id: str | None
     detail: str | None
+
+
+# ---------------------------------------------------------------------------
+# Bildirim sayaçları
+# ---------------------------------------------------------------------------
+
+class NotificationCounts(BaseModel):
+    """Navigasyondaki rozetlerin kaynağı.
+
+    Her alan "burada SENDEN bir eylem bekleniyor" anlamına gelir; yalnızca
+    açık iş sayısı değildir. Örneğin tedarikçide bekleyen bir sipariş
+    (VERİLDİ) sayılmaz — yönetici o an bir şey yapamaz, rozet sürekli yanar
+    ve anlamını yitirirdi.
+
+    Sayılar kullanıcının kapsamına göre daraltılır: yerleşke yöneticisi
+    yalnızca kendi biriminin bekleyen işlerini görür.
+    """
+
+    #: Hiç yanıt almamış açık talepler (Talep Kuyruğu).
+    unanswered_tickets: int
+    #: Karar bekleyen sipariş önerileri (Sipariş Takip).
+    orders_awaiting_action: int
+    #: Onay bekleyen kullanıcı kayıtları (Kullanıcı Onayları).
+    pending_users: int
+    #: Toplam. Sunucuda toplanıyor ki istemcinin ayrı bir toplama kuralı
+    #: olmasın; ileride yeni bir sayaç eklendiğinde arayüz değişmeden dahil olur.
+    total: int

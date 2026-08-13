@@ -29,6 +29,9 @@ import {
   X,
 } from 'lucide-react'
 import { useAuthStore } from '../store/useAuthStore'
+import { useNotificationStore } from '../store/useNotificationStore'
+import type { NotificationCounts } from '../types'
+import { NavBadge } from './NavBadge'
 import { SiteSelector } from './SiteSelector'
 
 /** Bir menü öğesinin hangi rollere görüneceği. */
@@ -39,17 +42,45 @@ interface NavItem {
   label: string
   icon: typeof BarChart3
   access: NavAccess
+  /**
+   * Bu menü öğesinin rozetini hangi sayaç besliyor. Verilmezse rozet yok.
+   * Sayaç adları backend'in `NotificationCounts` alanlarıyla birebir aynı.
+   */
+  badge?: keyof Omit<NotificationCounts, 'total'>
+  /** Ekran okuyucuya okunan açıklama ("2 yanıtlanmamış talep"). */
+  badgeLabel?: string
 }
 
 const NAV_ITEMS: NavItem[] = [
   { to: '/taleplerim', label: 'Taleplerim', icon: Inbox, access: 'all' },
   { to: '/genel-ozet', label: 'Genel Özet', icon: LayoutGrid, access: 'analyst' },
   { to: '/envanter', label: 'Envanter', icon: BarChart3, access: 'analyst' },
-  { to: '/talep-kuyrugu', label: 'Talep Kuyruğu', icon: ClipboardList, access: 'admin' },
-  { to: '/siparisler', label: 'Sipariş Takip', icon: ClipboardList, access: 'analyst' },
+  {
+    to: '/talep-kuyrugu',
+    label: 'Talep Kuyruğu',
+    icon: ClipboardList,
+    access: 'admin',
+    badge: 'unanswered_tickets',
+    badgeLabel: 'yanıtlanmamış talep',
+  },
+  {
+    to: '/siparisler',
+    label: 'Sipariş Takip',
+    icon: ClipboardList,
+    access: 'analyst',
+    badge: 'orders_awaiting_action',
+    badgeLabel: 'karar bekleyen sipariş önerisi',
+  },
   { to: '/kok-neden', label: 'Kök Neden', icon: AlertTriangle, access: 'analyst' },
   { to: '/analiz', label: 'CSV Analizi', icon: UploadCloud, access: 'analyst' },
-  { to: '/yonetim/kullanicilar', label: 'Kullanıcı Onayları', icon: UserCheck, access: 'admin' },
+  {
+    to: '/yonetim/kullanicilar',
+    label: 'Kullanıcı Onayları',
+    icon: UserCheck,
+    access: 'admin',
+    badge: 'pending_users',
+    badgeLabel: 'onay bekleyen kayıt',
+  },
   { to: '/yonetim/stok-girisi', label: 'Stok Girişi', icon: PackagePlus, access: 'admin' },
   {
     to: '/yonetim/katalog',
@@ -71,6 +102,7 @@ export function Header() {
   const [menuOpen, setMenuOpen] = useState(false)
   const user = useAuthStore((state) => state.user)
   const logout = useAuthStore((state) => state.logout)
+  const counts = useNotificationStore((state) => state.counts)
 
   // Saha kullanıcısı yalnızca 'all' öğelerini görür; görüntüleyici analitik
   // ekranları görür ama yönetim bağlantılarını görmez.
@@ -155,6 +187,9 @@ export function Header() {
             >
               <item.icon className="size-4 shrink-0" aria-hidden="true" />
               {item.label}
+              {item.badge && (
+                <NavBadge count={counts[item.badge]} label={item.badgeLabel} />
+              )}
             </NavLink>
           ))}
         </nav>

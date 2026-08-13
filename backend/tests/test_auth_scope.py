@@ -562,3 +562,127 @@ def test_public_site_list_matches_authenticated_one(api, super_admin):
     private = client.get("/api/sites", headers=super_admin).json()
 
     assert public == private
+
+
+# ---------------------------------------------------------------------------
+# Bildirim sayaçları (navigasyon rozetleri)
+# ---------------------------------------------------------------------------
+
+def test_notification_counts_match_the_pages_they_link_to(api, super_admin):
+    """Rozetteki sayı, tıklanınca açılan sayfadaki satır sayısıyla aynı olmalı.
+
+    Bu testin asıl amacı ayrışmayı yakalamak: rozet "3 bekleyen kayıt"
+    derken sayfada 2 kayıt görünürse kullanıcı hangisine güveneceğini
+    bilemez ve tıkladığı rozet onu yanlış yere götürür.
+    """
+    client, _ = api
+    counts = client.get("/api/notifications", headers=super_admin).json()
+
+    pending = client.get("/api/auth/users?status=PENDING", headers=super_admin).json()
+    assert counts["pending_users"] == len(pending)
+
+    unanswered = [
+        t
+        for t in client.get("/api/tickets", headers=super_admin).json()
+        if t["first_response_at"] is None and t["status"] in {"OPEN", "IN_REVIEW"}
+    ]
+    assert counts["unanswered_tickets"] == len(unanswered)
+
+    suggested = client.get("/api/orders?status=SUGGESTED", headers=super_admin).json()
+    assert counts["orders_awaiting_action"] == len(suggested)
+
+
+def test_notification_total_is_the_sum_of_its_parts(api, super_admin):
+    client, _ = api
+    c = client.get("/api/notifications", headers=super_admin).json()
+
+    assert c["total"] == (
+        c["unanswered_tickets"] + c["orders_awaiting_action"] + c["pending_users"]
+    )
+
+
+def test_notification_counts_are_site_scoped(api, ceyhan_admin, super_admin):
+    """Yerleşke yöneticisinin rozeti kendi biriminden fazlasını saymamalı."""
+    client, _ = api
+
+    scoped = client.get("/api/notifications", headers=ceyhan_admin).json()
+    everything = client.get("/api/notifications", headers=super_admin).json()
+
+    assert scoped["unanswered_tickets"] <= everything["unanswered_tickets"]
+    assert scoped["orders_awaiting_action"] <= everything["orders_awaiting_action"]
+    assert scoped["pending_users"] <= everything["pending_users"]
+
+    # Kapsam gerçekten daraltıyor mu? Başka bir yerleşkede (LNG) yanıtsız
+    # talep var; Ceyhan yöneticisi bunu saymamalı.
+    scoped_tickets = client.get("/api/tickets", headers=ceyhan_admin).json()
+    assert all(t["site_code"] == "PIBM" for t in scoped_tickets)
+
+
+def test_site_admin_does_not_count_other_sites_pending_users(api, ceyhan_admin, super_admin):
+    client, _ = api
+    ege_id = _site_id(client, super_admin, "EGE")
+    ceyhan_id = _site_id(client, super_admin, "PIBM")
+
+    before = client.get("/api/notifications", headers=ceyhan_admin).json()["pending_users"]
+
+    _register(client, "egeli.yeni", ege_id)
+    after_other = client.get("/api/notifications", headers=ceyhan_admin).json()["pending_users"]
+    assert after_other == before, "başka yerleşkenin kaydı rozete yansımamalı"
+
+    _register(client, "ceyhanli.yeni", ceyhan_id)
+    after_own = client.get("/api/notifications", headers=ceyhan_admin).json()["pending_users"]
+    assert after_own == before + 1
+
+
+def test_plain_user_has_no_pending_work_counters(api, ceyhan_user):
+    """Saha kullanıcısının eylem kuyruğu yok; 403 değil sıfır dönmeli."""
+    client, _ = api
+    response = client.get("/api/notifications", headers=ceyhan_user)
+
+    assert response.status_code == 200
+    assert response.json()["total"] == 0
+
+
+def test_approving_a_user_drops_the_badge_count(api, super_admin):
+    client, _ = api
+    before = client.get("/api/notifications", headers=super_admin).json()["pending_users"]
+
+    pending = client.get("/api/auth/users?status=PENDING", headers=super_admin).json()
+    target = pending[0]
+    client.post(
+        f"/api/auth/users/{target['id']}/review",
+        headers=super_admin,
+        json={"approve": True},
+    )
+
+    after = client.get("/api/notifications", headers=super_admin).json()["pending_users"]
+    assert after == before - 1
+
+
+def test_placed_orders_are_not_counted_as_awaiting_action(api, super_admin):
+    """Tedarikçide bekleyen sipariş rozette sayılmamalı.
+
+    Rozet "senden bir eylem bekleniyor" demektir. VERİLDİ durumundaki bir
+    sipariş sayılsaydı rozet sürekli yanar, kullanıcı da onu görmezden
+    gelmeye başlardı.
+    """
+    client, _ = api
+    client.post("/api/orders/generate", headers=super_admin, json={})
+
+    suggested = client.get("/api/orders?status=SUGGESTED", headers=super_admin).json()
+    assert suggested, "test için en az bir öneri gerekiyor"
+
+    before = client.get("/api/notifications", headers=super_admin).json()[
+        "orders_awaiting_action"
+    ]
+
+    client.post(
+        f"/api/orders/{suggested[0]['id']}/transition",
+        headers=super_admin,
+        json={"to_status": "PLACED"},
+    )
+
+    after = client.get("/api/notifications", headers=super_admin).json()[
+        "orders_awaiting_action"
+    ]
+    assert after == before - 1

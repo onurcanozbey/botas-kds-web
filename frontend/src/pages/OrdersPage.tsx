@@ -11,9 +11,11 @@ import { useEffect } from 'react'
 import { CheckCircle2, ClipboardList, RefreshCw, Sparkles } from 'lucide-react'
 import { useAuthStore } from '../store/useAuthStore'
 import { useCatalogStore } from '../store/useCatalogStore'
+import { useNotificationStore } from '../store/useNotificationStore'
 import { OrderBoard } from '../components/OrderBoard'
 import { ErrorBanner, InfoBanner, Spinner } from '../components/ui'
 import { formatCompactCurrency, formatInteger } from '../lib/format'
+import type { OrderStatus } from '../types'
 
 export function OrdersPage() {
   const board = useCatalogStore((state) => state.board)
@@ -31,10 +33,24 @@ export function OrdersPage() {
   const clearMessages = useCatalogStore((state) => state.clearMessages)
 
   const isAdmin = useAuthStore((state) => Boolean(state.user?.is_admin))
+  const refreshNotifications = useNotificationStore((state) => state.refresh)
 
   useEffect(() => {
     void loadBoard()
   }, [loadBoard, selectedSiteId])
+
+  // Her iki eylem de "karar bekleyen öneri" sayısını değiştirir: öneri
+  // üretmek artırır, bir öneriyi siparişe çevirmek azaltır. Rozet anında
+  // güncellenmezse bir sonraki yoklamaya (60 sn) kadar yanlış sayı gösterir.
+  const handleGenerate = async () => {
+    await generateSuggestions()
+    void refreshNotifications()
+  }
+
+  const handleMove = async (orderId: number, toStatus: OrderStatus) => {
+    await moveOrder(orderId, toStatus)
+    void refreshNotifications()
+  }
 
   const siteName =
     selectedSiteId === null
@@ -90,7 +106,7 @@ export function OrdersPage() {
           {isAdmin && (
             <button
               type="button"
-              onClick={() => void generateSuggestions()}
+              onClick={() => void handleGenerate()}
               disabled={pending}
               className="btn-primary py-1.5 text-xs"
               title="Stok eşiğini aşan kalemler için sipariş önerisi oluştur"
@@ -144,7 +160,7 @@ export function OrdersPage() {
         columns={board.columns}
         canManage={isAdmin}
         pending={pending}
-        onMove={(orderId, toStatus) => void moveOrder(orderId, toStatus)}
+        onMove={(orderId, toStatus) => void handleMove(orderId, toStatus)}
       />
     </div>
   )

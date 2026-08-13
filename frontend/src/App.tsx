@@ -43,15 +43,30 @@ import { StockEntryPage } from './pages/StockEntryPage'
 import { TicketQueuePage } from './pages/TicketQueuePage'
 import { useAuthStore } from './store/useAuthStore'
 import { useCatalogStore } from './store/useCatalogStore'
+import { POLL_INTERVAL_MS, useNotificationStore } from './store/useNotificationStore'
 
 function AppShell({ children }: { children: React.ReactNode }) {
   const status = useAuthStore((state) => state.status)
   const loadReference = useCatalogStore((state) => state.loadReference)
   const sitesLoaded = useCatalogStore((state) => state.sites.length > 0)
+  const refreshNotifications = useNotificationStore((state) => state.refresh)
 
   useEffect(() => {
     if (status === 'authenticated' && !sitesLoaded) void loadReference()
   }, [status, sitesLoaded, loadReference])
+
+  // Bildirim rozetleri: açılışta bir kez, sonra düzenli aralıkla. Yoklama
+  // gerekli çünkü sayaçları değiştiren olayların bir kısmı BAŞKA bir
+  // kullanıcıdan gelir (sahadaki biri talep açtığında yöneticinin rozeti
+  // kendiliğinden artmalı). Gerçek zamanlı taşıma (WebSocket/SSE) kapsam
+  // dışı; üç COUNT sorgusu için dakikalık yoklama yeterli ve ucuz.
+  useEffect(() => {
+    if (status !== 'authenticated') return
+
+    void refreshNotifications()
+    const timer = window.setInterval(() => void refreshNotifications(), POLL_INTERVAL_MS)
+    return () => window.clearInterval(timer)
+  }, [status, refreshNotifications])
 
   return (
     <div className="flex min-h-screen flex-col bg-slate-100">

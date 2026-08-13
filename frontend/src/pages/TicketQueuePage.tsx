@@ -24,6 +24,7 @@ import { EmptyState, ErrorBanner, Spinner } from '../components/ui'
 import { formatDuration } from '../lib/labels'
 import { useAuthStore } from '../store/useAuthStore'
 import { useCatalogStore } from '../store/useCatalogStore'
+import { useNotificationStore } from '../store/useNotificationStore'
 import { useTicketStore } from '../store/useTicketStore'
 import type { TicketStatus } from '../types'
 
@@ -62,6 +63,7 @@ export function TicketQueuePage() {
   const resolve = useTicketStore((state) => state.resolve)
   const archive = useTicketStore((state) => state.archive)
   const clearMessages = useTicketStore((state) => state.clearMessages)
+  const refreshNotifications = useNotificationStore((state) => state.refresh)
 
   // Yönetici kuyruğu: yerleşkedeki HERKESİN talepleri.
   useEffect(() => {
@@ -80,7 +82,13 @@ export function TicketQueuePage() {
   // Bir talep sonuçlandığında kuyruk sağlığı da değişir (açık sayısı düşer,
   // ilk yanıt süresi ortalaması güncellenir). Özeti tazelemezsek üstteki
   // göstergeler listeyle çelişir — kullanıcı hangisine güveneceğini bilemez.
-  const refreshSummary = () => void loadSummary(selectedSiteId)
+  //
+  // Navigasyondaki rozet de aynı sebeple tazelenir: kullanıcı az önce
+  // yanıtladığı talebin hâlâ "bekliyor" göründüğünü görürse sisteme güvenmez.
+  const refreshSummary = () => {
+    void loadSummary(selectedSiteId)
+    void refreshNotifications()
+  }
 
   const metrics = [
     {

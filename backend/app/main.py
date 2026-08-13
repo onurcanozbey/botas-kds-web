@@ -22,6 +22,7 @@ from .api.routes import router
 from .api.routes_auth import router as auth_router
 from .api.routes_catalog import router as catalog_router
 from .api.routes_inventory import router as inventory_router
+from .api.routes_notifications import router as notifications_router
 from .api.routes_orders import router as orders_router
 from .api.routes_tickets import router as tickets_router
 from .config import settings
@@ -77,6 +78,7 @@ app.include_router(catalog_router)
 app.include_router(inventory_router)
 app.include_router(orders_router)
 app.include_router(tickets_router)
+app.include_router(notifications_router)
 
 
 @app.get("/", tags=["sistem"])

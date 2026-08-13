@@ -755,3 +755,21 @@ export interface TicketOptions {
   urgencies: Array<{ value: TicketUrgency; label: string }>
   statuses: Array<{ value: TicketStatus; label: string; next: TicketStatus[] }>
 }
+
+
+// --- Bildirim rozetleri ----------------------------------------------------
+
+/**
+ * Navigasyondaki rozetlerin kaynağı. Her alan "burada SENDEN bir eylem
+ * bekleniyor" anlamına gelir; yalnızca açık iş sayısı değildir.
+ */
+export interface NotificationCounts {
+  /** Hiç yanıt almamış açık talepler (Talep Kuyruğu). */
+  unanswered_tickets: number
+  /** Karar bekleyen sipariş önerileri (Sipariş Takip). */
+  orders_awaiting_action: number
+  /** Onay bekleyen kullanıcı kayıtları (Kullanıcı Onayları). */
+  pending_users: number
+  /** Sunucuda toplanır; istemcinin ayrı bir toplama kuralı olmaması için. */
+  total: number
+}

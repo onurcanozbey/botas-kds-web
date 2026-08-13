@@ -22,6 +22,7 @@ import { fetchManagedUsers, reviewUser, toErrorMessage } from '../api/client'
 import { Card, EmptyState, ErrorBanner, Spinner } from '../components/ui'
 import { formatDateTime, ROLE_BADGE, USER_STATUS_BADGE } from '../lib/labels'
 import { useAuthStore } from '../store/useAuthStore'
+import { useNotificationStore } from '../store/useNotificationStore'
 import type { PendingUser, UserStatus } from '../types'
 
 const STATUS_TABS: Array<{ value: UserStatus | null; label: string }> = [
@@ -33,6 +34,7 @@ const STATUS_TABS: Array<{ value: UserStatus | null; label: string }> = [
 
 export function AdminUsersPage() {
   const currentUser = useAuthStore((state) => state.user)
+  const refreshNotifications = useNotificationStore((state) => state.refresh)
 
   const [users, setUsers] = useState<PendingUser[]>([])
   const [statusTab, setStatusTab] = useState<UserStatus | null>('PENDING')
@@ -84,6 +86,9 @@ export function AdminUsersPage() {
       )
       resetForm()
       await load()
+      // Navigasyondaki "onay bekleyen" rozeti de düşmeli; aksi halde
+      // kullanıcı az önce karara bağladığı kaydın hâlâ beklediğini sanır.
+      void refreshNotifications()
     } catch (err) {
       setError(toErrorMessage(err))
     } finally {

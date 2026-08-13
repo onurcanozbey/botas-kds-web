@@ -55,7 +55,7 @@ Proje **iki kez** teslim edildi:
 | Yerleşke | — | — | 3 (temsilî) | **18** (gerçek BOTAŞ birimleri) |
 | Rol | — | — | 2 (yönetici / görüntüleyici) | **4** (+ yerleşke yöneticisi, saha kullanıcısı) |
 | Kalıcılık | Yok | Yok | **Var** (11 tablo) | Var (**13 tablo**) |
-| Test | 8 | 36 | 178 | **258** |
+| Test | 8 | 36 | 178 | **265** |
 | Durum | **Silindi** (`botas_it_kds/`) | — | — | Aktif (`botas-kds-web/`) |
 
 İlk sürümde hesaplama mantığı ile arayüz aynı süreçte iç içeydi. Kavram kanıtı için
@@ -211,6 +211,9 @@ veya veritabanı olmadan test edilebilir.
 | `RESOLVED`/`REJECTED` geçişlerinde açıklama **zorunlu** | Gerekçesiz kapatılan talep, kullanıcıyı aynı talebi tekrar açmaya iter |
 | Yerleşke yöneticisi kaydını yalnızca **sistem yöneticisi** onaylar | Aksi halde kayıt formundan herkes kendini yönetici ilan edip sipariş yürütebilirdi |
 | Zaman damgaları **naive UTC** (`core/timeutil.py`) | SQLite saat dilimi bilgisini saklamaz; aware değer yazmak, kayıt yeniden okunduğunda "offset-naive ile offset-aware çıkarılamaz" hatası üretiyordu |
+| Bildirim rozeti yalnızca **eylem bekleyen** işi sayar | Tedarikçide bekleyen sipariş sayılsaydı rozet sürekli yanar, kullanıcı da onu görmezden gelmeye başlardı |
+| Rozetin kapsamı **yetki** kapsamı, arayüzdeki yerleşke filtresi değil | Görünüm filtresi yüzünden bekleyen işin gizlenmesi, sistemin sessizce iş kaybetmesi olurdu |
+| Onay listesi ile rozet **aynı sorgudan** (`repositories/users.py`) | Kapsam koşulu iki yere kopyalansaydı rozet "3 bekliyor" derken sayfada 2 kayıt görünebilirdi |
 
 ---
 
@@ -233,7 +236,7 @@ staj/
     │   │   └── data_generator · io_utils · timeutil
     │   ├── db/               models(13 tablo) · base · seed
     │   └── repositories/     catalog · inventory · orders · events · audit · tickets
-    ├── backend/tests/        258 test
+    ├── backend/tests/        265 test
     ├── frontend/src/
     │   ├── App.tsx           Router + rol bazlı yönlendirme + sayfa kabuğu
     │   ├── store/            useAuthStore · useCatalogStore · useTicketStore · useKdsStore
@@ -294,6 +297,7 @@ SQLite'ta yabancı anahtar kısıtı varsayılan olarak **kapalıdır**; her ba�
 | `GET /api/tickets/summary` | Kuyruk sağlığı (açık, yanıtsız, kritik, ort. yanıt) |
 | `POST✱ /api/tickets/{id}/resolve` | **İki yanıt yolu:** sipariş üret / gerekçeyle kapat |
 | `POST /api/tickets/{id}/close` | Kapat (talebi açan kişi de kapatabilir) |
+| `GET /api/notifications` | Navigasyon rozetlerinin sayaçları |
 
 **Kapsam çözümü.** `resolve_site_scope()` her istekte kullanıcının rolüne bakar:
 kapsamı sınırlıysa `site_id` daima kendi birimidir (istemci farklı bir değer
@@ -412,7 +416,7 @@ npm run dev
 
 ## 13. Doğrulama Durumu
 
-- **258/258 test geçiyor.** Hesaplama motoru (parametre kurtarma, olasılık sınırları,
+- **265/265 test geçiyor.** Hesaplama motoru (parametre kurtarma, olasılık sınırları,
   monotonluk, hafızasızlık, EOQ minimumu, ABC eşikleri, Newsvendor kritik oranı,
   FEFO, MRP offset), kalıcılık (seed bütünlüğü, yabancı anahtar kısıtları,
   şifre/JWT), API sözleşmesi (durum geçişleri, stok girişi yan etkileri, Pareto

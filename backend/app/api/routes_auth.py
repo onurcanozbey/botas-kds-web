@@ -35,7 +35,7 @@ from ..core.enums import (
 )
 from ..core.timeutil import utcnow
 from ..db.models import Site, User
-from ..repositories import audit
+from ..repositories import audit, users as users_repo
 from ..schemas import (
     PendingUserOut,
     RegisterRequest,
@@ -246,14 +246,11 @@ async def list_users(
     Yerleşke yöneticisi yalnızca KENDİ yerleşkesinin kullanıcılarını görür;
     sistem yöneticisi hepsini görür.
     """
-    query = select(User).order_by(User.created_at.desc())
+    # Kapsam koşulu repository'de: navigasyondaki bildirim rozeti de aynı
+    # sorgudan sayıyor, böylece rozetteki sayı ile listedeki satır sayısı
+    # ayrışamaz.
+    query = users_repo.manageable_query(admin).order_by(User.created_at.desc())
 
-    if admin.role == UserRole.SITE_ADMIN.value:
-        query = query.where(
-            User.site_id == admin.site_id,
-            # Yerleşke yöneticisi başka bir yöneticiyi yönetemez.
-            User.role == UserRole.USER.value,
-        )
     if user_status:
         query = query.where(User.status == user_status)
 

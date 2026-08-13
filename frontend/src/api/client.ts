@@ -30,6 +30,7 @@ import type {
   FleetRecord,
   HardwareProfile,
   InventoryRow,
+  NotificationCounts,
   Order,
   OrderBoard,
   OrderGenerateResponse,
@@ -465,5 +466,12 @@ export async function fetchTicketSummary(
 
 export async function fetchTicketOptions(): Promise<TicketOptions> {
   const { data } = await http.get<TicketOptions>('/tickets/meta/options')
+  return data
+}
+
+// --- Bildirim sayaçları ----------------------------------------------------
+
+export async function fetchNotificationCounts(): Promise<NotificationCounts> {
+  const { data } = await http.get<NotificationCounts>('/notifications')
   return data
 }

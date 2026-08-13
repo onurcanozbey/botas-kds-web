@@ -16,6 +16,7 @@
 import { create } from 'zustand'
 import { fetchCurrentUser, login as loginRequest, setAuthToken, toErrorMessage } from '../api/client'
 import type { UserProfile } from '../types'
+import { useNotificationStore } from './useNotificationStore'
 
 const TOKEN_STORAGE_KEY = 'botas-kds-token'
 
@@ -101,6 +102,10 @@ export const useAuthStore = create<AuthState>((set) => ({
   logout() {
     writeStoredToken(null)
     setAuthToken(null)
+    // Rozetleri de sıfırla: sayılar kullanıcıya ve yerleşkesine özel.
+    // Temizlenmezse bir sonraki kullanıcı, giriş anında öncekinin bekleyen
+    // iş sayılarını görürdü.
+    useNotificationStore.getState().reset()
     set({ token: null, user: null, status: 'anonymous', error: null })
   },
 

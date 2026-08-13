@@ -72,6 +72,22 @@ def count_open(session: Session, *, site_id: int | None = None) -> int:
     return int(session.scalar(query) or 0)
 
 
+def count_awaiting_action(session: Session, *, site_id: int | None = None) -> int:
+    """Yöneticinin KARAR VERMESİ gereken siparişler — navigasyon rozeti.
+
+    Yalnızca ÖNERİLDİ sayılır; VERİLDİ durumundaki sipariş tedarikçide
+    bekliyordur ve yöneticinin yapacağı bir şey yoktur. Rozet "senden bir
+    eylem bekleniyor" demektir, "açık iş var" değil — ikisini karıştırmak,
+    kullanıcı hiçbir şey yapamazken sürekli yanan bir rozet üretirdi.
+    """
+    query = select(func.count(Order.id)).where(
+        Order.status == OrderStatus.SUGGESTED.value
+    )
+    if site_id is not None:
+        query = query.where(Order.site_id == site_id)
+    return int(session.scalar(query) or 0)
+
+
 def open_order_value(session: Session, *, site_id: int | None = None) -> float:
     query = (
         select(func.sum(Order.quantity * HardwareCatalog.unit_cost_try))

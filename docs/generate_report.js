@@ -366,7 +366,7 @@ const section2 = [
   formula("│   ├── app/db/         SQLAlchemy modelleri (13 tablo), oturum, seed"),
   formula("│   ├── app/repositories/ Veri erişimi (rotalar buradan çağırır)"),
   formula("│   ├── app/schemas.py  Pydantic istek/yanıt sözleşmeleri"),
-  formula("│   └── tests/          258 test (pytest)"),
+  formula("│   └── tests/          265 test (pytest)"),
   formula("├── frontend/           React · Vite · TypeScript · Tailwind"),
   formula("│   └── src/            pages · components · store · api · types · lib"),
   formula("└── docs/               Bu rapor ve grafiklerini üreten script'ler"),
@@ -560,6 +560,52 @@ const section4 = [
       "Ayrıca tarayıcıda saklanan önceki yerleşke seçimi, kapsamı sınırlı bir hesapla giriş " +
       "yapıldığında kendi birimine sabitlenir — aksi halde başka bir hesapla bırakılmış eski bir " +
       "seçim her istekte 403 üretirdi.",
+  ),
+  spacer(200),
+  h2("4.5 Bildirim Rozetleri"),
+  p(
+    "Bekleyen iş, kullanıcının o sayfayı açmasını beklemeden görünür olmalıdır. Üç menü " +
+      "öğesi, mesajlaşma uygulamalarının uygulama simgesindeki sayaca benzer bir rozet " +
+      "taşır:",
+  ),
+  makeTable(
+    ["Menü", "Sayaç", "Ne zaman düşer"],
+    [
+      ["Talep Kuyruğu", "Hiç yanıt almamış açık talepler", "Yöneticinin ilk yanıtıyla"],
+      [
+        "Sipariş Takip",
+        "Karar bekleyen sipariş önerileri",
+        "Öneri siparişe çevrildiğinde veya iptal edildiğinde",
+      ],
+      [
+        "Kullanıcı Onayları",
+        "Onay bekleyen kayıtlar",
+        "Kayıt onaylandığında veya reddedildiğinde",
+      ],
+    ],
+    [2300, 3200, 3860],
+    { fontSize: 16 },
+  ),
+  spacer(200),
+  rich(
+    "Rozetin tanımı bilinçli olarak dardır: yalnızca ",
+    ["kullanıcıdan bir eylem bekleyen", true],
+    " işler sayılır, açık iş sayısı değil. Tedarikçide bekleyen bir sipariş (VERİLDİ " +
+      "durumunda) sayılsaydı rozet sürekli yanar, yönetici de kısa sürede onu görmezden " +
+      "gelmeye başlardı — bildirimlerin işe yaramaz hale gelmesinin en yaygın yolu budur.",
+  ),
+  p(
+    "Sayılar tek bir uç noktadan (üç COUNT sorgusu) gelir. Tazeleme iki katmanlıdır: bir " +
+      "eylemin hemen ardından — kullanıcı az önce bitirdiği işin hâlâ beklediğini görürse " +
+      "sisteme güvenmez — ve altmış saniyede bir yoklamayla, çünkü sayacı değiştiren " +
+      "olayların bir kısmı başka bir kullanıcıdan gelir. Gerçek zamanlı taşıma " +
+      "(WebSocket / SSE) kapsam dışıdır.",
+  ),
+  p(
+    "Rozetin kapsamı yetki kapsamıdır, arayüzdeki yerleşke filtresi değildir: sistem " +
+      "yöneticisi tek bir birime filtre uygulamış olsa bile rozet tüm birimleri sayar. Bir " +
+      "görünüm filtresi yüzünden bekleyen işin gizlenmesi, sistemin sessizce iş kaybetmesi " +
+      "anlamına gelirdi.",
   ),
   new Paragraph({ children: [new PageBreak()] }),
 ];
@@ -1066,7 +1112,7 @@ const section6 = [
   h1("7. Doğrulama ve Test"),
   h2("7.1 Otomatik Test Paketi"),
   p(
-    "Sistem 258 otomatik testle doğrulanmaktadır (Streamlit sürümünde 8, web sürümünün ilk " +
+    "Sistem 265 otomatik testle doğrulanmaktadır (Streamlit sürümünde 8, web sürümünün ilk " +
     "tesliminde 36 test vardı). Testler dört gruba " +
       "ayrılır: hesaplama motorunun matematiksel doğruluğu, kalıcılık şemasının bütünlüğü, " +
     "API'nin arayüzle olan sözleşmesi ve yetki kapsamının gerçekten zorlanıp zorlanmadığı.",
@@ -1092,7 +1138,7 @@ const section6 = [
   ),
   spacer(240),
   h2("7.2 Derleme ve Tip Güvenliği"),
-  bullet("258/258 test başarılı (pytest)."),
+  bullet("265/265 test başarılı (pytest)."),
   bullet("TypeScript derleyicisi katı (strict) kipte hatasız: kullanılmayan değişken, örtük any ve eksik null denetimi yok."),
   bullet("Üretim derlemesi başarılı; çıktı üç parçaya ayrılmıştır (uygulama 412 kB, grafik kütüphanesi 420 kB, diğer bağımlılıklar 57 kB). Nadiren değişen grafik kütüphanesinin ayrı tutulması, uygulama kodu güncellendiğinde tarayıcı önbelleğinin boşa çıkmasını engeller."),
   bullet("Uçtan uca akış tarayıcıda doğrulanmıştır: veri üretimi, analiz, grafiklerin çizimi, tablo sıralaması ve parametre değişiminde otomatik yeniden hesap."),
@@ -1122,7 +1168,7 @@ const section6 = [
       ["Kullanıcı yönetimi", "Yok", "Kayıt formu + role göre değişen onay merci"],
       ["Sahadan girdi", "Yok", "Talep (ticket) akışı; iki yanıt yolu"],
       ["Sipariş", "Yalnızca uyarı metni", "Durum makineli iş akışı (Kanban); talepten de doğar"],
-      ["Test", "8 test", "258 test (motor · şema · API sözleşmesi · yetki kapsamı)"],
+      ["Test", "8 test", "265 test (motor · şema · API sözleşmesi · yetki kapsamı)"],
     ],
     [1700, 3630, 4030],
   ),

@@ -141,7 +141,7 @@ cd backend
 venv\Scripts\python -m pytest
 ```
 
-258 test dört katmanı kapsar:
+265 test dört katmanı kapsar:
 
 - **Hesaplama motoru** — parametre kurtarma, olasılık sınırları, monotonluk, EOQ
   minimumu, ABC eşikleri, Newsvendor kritik oranı, FEFO, MRP planı.
@@ -268,6 +268,31 @@ Kapsamı sınırlı roller için seçici kilitli bir etiket olarak görünür.
 Saha kullanıcısı için analitik ve yönetim sayfaları menüde **hiç görünmez**; adres
 çubuğundan girilse bile kendi portalına yönlendirilir.
 
+### Bildirim rozetleri
+
+Üç menü öğesi, bekleyen iş sayısını kırmızı bir sayaçla gösterir:
+
+| Menü | Sayaç | Ne zaman düşer |
+| --- | --- | --- |
+| **Talep Kuyruğu** | Hiç yanıt almamış açık talepler | Yöneticinin ilk yanıtıyla |
+| **Sipariş Takip** | Karar bekleyen sipariş önerileri | Öneri siparişe çevrildiğinde veya iptal edildiğinde |
+| **Kullanıcı Onayları** | Onay bekleyen kayıtlar | Kayıt onaylandığında veya reddedildiğinde |
+
+Rozet, **yalnızca eylem bekleyen** işleri sayar — açık iş sayısını değil. Örneğin
+tedarikçide bekleyen bir sipariş (VERİLDİ) sayılmaz: yönetici o an bir şey yapamaz,
+rozet sürekli yanar ve kısa sürede görmezden gelinirdi.
+
+Sayılar `GET /api/notifications` ile tek istekte gelir; hepsi COUNT sorgusudur.
+Tazeleme iki katmanlı: eylem sonrası anında (kullanıcı az önce bitirdiği işin hâlâ
+"bekliyor" göründüğünü görmemeli) ve **60 saniyede bir yoklama** (başka bir
+kullanıcının açtığı talep de rozete yansımalı). Gerçek zamanlı taşıma
+(WebSocket/SSE) kapsam dışıdır.
+
+Rozetin kapsamı **yetki kapsamıdır, arayüzdeki yerleşke filtresi değil**: sistem
+yöneticisi tek bir birime filtre uygulamış olsa bile rozet tümünü sayar — bir
+görünüm filtresi yüzünden bekleyen işin gizlenmesi, sistemin sessizce iş
+kaybetmesi olurdu.
+
 ### Kategori politika motoru
 
 Her kategori kendi matematiğiyle hesaplanır; sistem kalemin kategorisine bakarak
@@ -364,6 +389,7 @@ otomatik tanınır.
 | `POST` ✱ | `/api/tickets/{id}/resolve` | **İki yanıt yolu:** sipariş üret, ya da gerekçesiyle kapat |
 | `POST` | `/api/tickets/{id}/close` | Kapat (talebi açan kişi de kapatabilir) |
 | `GET` | `/api/tickets/meta/options` | Form seçenekleri ve Türkçe etiketler |
+| `GET` | `/api/notifications` | Navigasyon rozetlerinin sayaçları (üç COUNT, tek istek) |
 
 Hesaplama CPU-bağımlı ve senkron olduğundan, rotalar `async` olsa da ağır iş
 `anyio.to_thread.run_sync` ile çalışan iş parçacığına devredilir.
@@ -406,7 +432,7 @@ backend/app/
 │   └── io_utils.py         CSV/XLSX okuma + şema doğrulama
 ├── db/                     SQLAlchemy modelleri (13 tablo), oturum, seed
 ├── repositories/           Veri erişimi (route'lar buradan çağırır)
-└── tests/                  258 test (pytest)
+└── tests/                  265 test (pytest)
 
 frontend/src/
 ├── App.tsx                 Router, rol bazlı yönlendirme ve sayfa kabuğu
