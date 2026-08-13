@@ -17,12 +17,34 @@ import axios, { AxiosError } from 'axios'
 import type {
   AnalysisParameters,
   AnalyzeResponse,
+  AuditLogEntry,
+  CatalogAnalysis,
+  CatalogItem,
+  CatalogItemCreate,
+  CatalogItemUpdate,
+  CategoryInfo,
+  CategoryParameter,
+  CategoryParameterUpdate,
   DatasetKind,
   FailureRecord,
   FleetRecord,
   HardwareProfile,
+  InventoryRow,
+  Order,
+  OrderBoard,
+  OrderGenerateResponse,
+  OrderStatus,
+  OverviewResponse,
+  ParetoResponse,
   SampleDataResponse,
+  Site,
+  StockEntryRequest,
+  StockEntryResponse,
+  StockoutEvent,
+  StockoutEventCreate,
+  TokenResponse,
   UploadResponse,
+  UserProfile,
 } from '../types'
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL ?? ''
@@ -32,6 +54,21 @@ export const http = axios.create({
   timeout: 60_000,
   headers: { 'Content-Type': 'application/json' },
 })
+
+/**
+ * Oturum jetonunu tüm isteklere ekler.
+ *
+ * Araya girici (interceptor) yerine doğrudan varsayılan başlık kullanılıyor:
+ * jeton tek bir yerde tutulduğundan her istekte yeniden okunmasına gerek yok
+ * ve `undefined` atandığında başlık tamamen kalkıyor.
+ */
+export function setAuthToken(token: string | null): void {
+  if (token) {
+    http.defaults.headers.common.Authorization = `Bearer ${token}`
+  } else {
+    delete http.defaults.headers.common.Authorization
+  }
+}
 
 /** FastAPI'nin döndürdüğü hata gövdelerini tek bir okunabilir mesaja indirger. */
 export function toErrorMessage(error: unknown): string {
@@ -151,4 +188,182 @@ export async function downloadCsv(
   link.click()
   link.remove()
   URL.revokeObjectURL(url)
+}
+
+// ===========================================================================
+// v2 — Kalıcılık destekli uç noktalar (kimlik doğrulama gerektirir)
+// ===========================================================================
+
+// --- Kimlik ----------------------------------------------------------------
+
+export async function login(username: string, password: string): Promise<TokenResponse> {
+  // OAuth2 password flow, JSON değil form gövdesi bekler.
+  const form = new URLSearchParams()
+  form.append('username', username)
+  form.append('password', password)
+
+  const { data } = await http.post<TokenResponse>('/auth/token', form, {
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+  })
+  return data
+}
+
+export async function fetchCurrentUser(): Promise<UserProfile> {
+  const { data } = await http.get<UserProfile>('/auth/me')
+  return data
+}
+
+// --- Referans --------------------------------------------------------------
+
+export async function fetchSites(): Promise<Site[]> {
+  const { data } = await http.get<Site[]>('/sites')
+  return data
+}
+
+export async function fetchCategories(): Promise<CategoryInfo[]> {
+  const { data } = await http.get<CategoryInfo[]>('/categories')
+  return data
+}
+
+// --- Katalog ---------------------------------------------------------------
+
+export async function fetchCatalog(params?: {
+  category?: string
+  includeInactive?: boolean
+}): Promise<CatalogItem[]> {
+  const { data } = await http.get<CatalogItem[]>('/catalog', {
+    params: {
+      category: params?.category,
+      include_inactive: params?.includeInactive,
+    },
+  })
+  return data
+}
+
+export async function createCatalogItem(payload: CatalogItemCreate): Promise<CatalogItem> {
+  const { data } = await http.post<CatalogItem>('/catalog', payload)
+  return data
+}
+
+export async function updateCatalogItem(
+  id: number,
+  payload: CatalogItemUpdate,
+): Promise<CatalogItem> {
+  const { data } = await http.patch<CatalogItem>(`/catalog/${id}`, payload)
+  return data
+}
+
+export async function deactivateCatalogItem(id: number): Promise<void> {
+  await http.delete(`/catalog/${id}`)
+}
+
+// --- Parametreler ----------------------------------------------------------
+
+export async function fetchParameters(): Promise<CategoryParameter[]> {
+  const { data } = await http.get<CategoryParameter[]>('/parameters')
+  return data
+}
+
+export async function updateParameters(
+  category: string,
+  payload: CategoryParameterUpdate,
+): Promise<CategoryParameter> {
+  const { data } = await http.put<CategoryParameter>(`/parameters/${category}`, payload)
+  return data
+}
+
+// --- Stok ve analiz --------------------------------------------------------
+
+export async function fetchInventory(siteId?: number | null): Promise<InventoryRow[]> {
+  const { data } = await http.get<InventoryRow[]>('/inventory', {
+    params: { site_id: siteId ?? undefined },
+  })
+  return data
+}
+
+export async function fetchCatalogAnalysis(siteId?: number | null): Promise<CatalogAnalysis> {
+  const { data } = await http.get<CatalogAnalysis>('/analysis/catalog', {
+    params: { site_id: siteId ?? undefined },
+  })
+  return data
+}
+
+export async function fetchOverview(): Promise<OverviewResponse> {
+  const { data } = await http.get<OverviewResponse>('/analysis/overview')
+  return data
+}
+
+export async function createStockEntry(
+  payload: StockEntryRequest,
+): Promise<StockEntryResponse> {
+  const { data } = await http.post<StockEntryResponse>('/stock-entries', payload)
+  return data
+}
+
+// --- Siparişler ------------------------------------------------------------
+
+export async function fetchOrderBoard(siteId?: number | null): Promise<OrderBoard> {
+  const { data } = await http.get<OrderBoard>('/orders/board', {
+    params: { site_id: siteId ?? undefined },
+  })
+  return data
+}
+
+export async function fetchOrders(params?: {
+  siteId?: number | null
+  status?: OrderStatus
+}): Promise<Order[]> {
+  const { data } = await http.get<Order[]>('/orders', {
+    params: { site_id: params?.siteId ?? undefined, status: params?.status },
+  })
+  return data
+}
+
+export async function generateOrders(
+  siteId?: number | null,
+): Promise<OrderGenerateResponse> {
+  const { data } = await http.post<OrderGenerateResponse>('/orders/generate', null, {
+    params: { site_id: siteId ?? undefined },
+  })
+  return data
+}
+
+export async function transitionOrder(
+  orderId: number,
+  toStatus: OrderStatus,
+  note?: string,
+): Promise<Order> {
+  const { data } = await http.post<Order>(`/orders/${orderId}/transition`, {
+    to_status: toStatus,
+    note: note ?? null,
+  })
+  return data
+}
+
+// --- Olaylar ---------------------------------------------------------------
+
+export async function fetchEvents(siteId?: number | null): Promise<StockoutEvent[]> {
+  const { data } = await http.get<StockoutEvent[]>('/events', {
+    params: { site_id: siteId ?? undefined },
+  })
+  return data
+}
+
+export async function createEvent(payload: StockoutEventCreate): Promise<StockoutEvent> {
+  const { data } = await http.post<StockoutEvent>('/events', payload)
+  return data
+}
+
+export async function fetchPareto(siteId?: number | null): Promise<ParetoResponse> {
+  const { data } = await http.get<ParetoResponse>('/events/pareto', {
+    params: { site_id: siteId ?? undefined },
+  })
+  return data
+}
+
+// --- Denetim izi -----------------------------------------------------------
+
+export async function fetchAuditLog(limit = 100): Promise<AuditLogEntry[]> {
+  const { data } = await http.get<AuditLogEntry[]>('/audit', { params: { limit } })
+  return data
 }

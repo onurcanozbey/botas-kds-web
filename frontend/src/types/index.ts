@@ -219,3 +219,357 @@ export interface DatasetMeta {
   columns: string[]
   preview: Record<string, unknown>[]
 }
+
+// ===========================================================================
+// KALICILIK DESTEKLİ SÜRÜM (v2)
+// ===========================================================================
+//
+// Yukarıdakiler CSV tabanlı tek kategorili akışın tipleridir ve korunur.
+// Aşağıdakiler backend/app/schemas.py'deki v2 bölümüyle birebir eşleşir.
+
+// --- Kimlik ----------------------------------------------------------------
+
+export type UserRole = 'ADMIN' | 'VIEWER'
+
+export interface UserProfile {
+  username: string
+  full_name: string
+  role: UserRole
+  role_label: string
+  is_admin: boolean
+}
+
+export interface TokenResponse {
+  access_token: string
+  token_type: 'bearer'
+  user: UserProfile
+}
+
+// --- Referans --------------------------------------------------------------
+
+export interface Site {
+  id: number
+  code: string
+  name: string
+  description: string | null
+  is_active: boolean
+}
+
+export interface CategoryInfo {
+  category: string
+  label: string
+  policy: string
+  policy_label: string
+  policy_rationale: string
+  review_policy: 'CONTINUOUS' | 'PERIODIC'
+  review_policy_label: string
+  default_demand_model: string
+  item_count: number
+}
+
+// --- Katalog ---------------------------------------------------------------
+
+export type CriticalityClass = 'VITAL' | 'ESSENTIAL' | 'DESIRABLE'
+export type AbcClass = 'A' | 'B' | 'C'
+
+export interface CatalogItem {
+  id: number
+  code: string
+  display_name: string
+  category: string
+  subcategory: string | null
+  item: string | null
+  unit_cost_try: number
+  holding_cost_rate: number
+  order_cost_try: number
+  lead_time_days: number
+  lead_time_std_days: number
+  demand_model_type: string | null
+  shelf_life_days: number | null
+  criticality_class: CriticalityClass
+  weibull_shape_k: number | null
+  weibull_scale_lambda: number | null
+  abc_class: AbcClass | null
+  is_active: boolean
+}
+
+export type CatalogItemCreate = Omit<
+  CatalogItem,
+  'id' | 'abc_class' | 'is_active' | 'weibull_shape_k' | 'weibull_scale_lambda'
+> & {
+  weibull_shape_k?: number | null
+  weibull_scale_lambda?: number | null
+}
+
+export type CatalogItemUpdate = Partial<Omit<CatalogItem, 'id' | 'code'>>
+
+// --- Kategori parametreleri ------------------------------------------------
+
+export interface CategoryParameter {
+  category: string
+  label: string
+  service_level: number
+  review_policy: 'CONTINUOUS' | 'PERIODIC'
+  review_period_days: number | null
+  default_order_cost_try: number | null
+  default_holding_cost_rate: number | null
+  default_lead_time_days: number | null
+  default_lead_time_std_days: number | null
+  underage_cost_try: number | null
+  overage_cost_try: number | null
+  annual_horizon_months: number
+}
+
+export type CategoryParameterUpdate = Partial<
+  Omit<CategoryParameter, 'category' | 'label'>
+>
+
+// --- Stok ------------------------------------------------------------------
+
+export interface InventoryRow {
+  site_id: number
+  site_code: string
+  site_name: string
+  catalog_id: number
+  code: string
+  display_name: string
+  category: string
+  quantity_on_hand: number
+  unit_cost_try: number
+  stock_value_try: number
+}
+
+export interface StockEntryRequest {
+  site_id: number
+  catalog_id: number
+  quantity: number
+  unit_cost_try?: number | null
+  order_id?: number | null
+  note?: string | null
+}
+
+export interface StockEntryResponse {
+  site_code: string
+  code: string
+  display_name: string
+  previous_quantity: number
+  added_quantity: number
+  new_quantity: number
+  closed_order_id: number | null
+  message: string
+}
+
+// --- Siparişler ------------------------------------------------------------
+
+export type OrderStatus = 'SUGGESTED' | 'PLACED' | 'RECEIVED' | 'CANCELLED'
+
+export interface Order {
+  id: number
+  site_id: number
+  site_code: string
+  catalog_id: number
+  code: string
+  display_name: string
+  category: string
+  criticality_class: CriticalityClass
+  status: OrderStatus
+  status_label: string
+  /** Bu durumdan gidilebilecek durumlar — düğmeler bundan üretilir. */
+  allowed_transitions: OrderStatus[]
+  quantity: number
+  unit_cost_try: number | null
+  total_value_try: number | null
+  reorder_point_at_creation: number | null
+  stock_at_creation: number | null
+  suggested_at: string
+  placed_at: string | null
+  received_at: string | null
+  cancelled_at: string | null
+  note: string | null
+  created_by: string | null
+}
+
+export interface OrderBoardColumn {
+  status: OrderStatus
+  label: string
+  orders: Order[]
+  total_value_try: number
+}
+
+export interface OrderBoard {
+  columns: OrderBoardColumn[]
+  open_order_count: number
+  total_open_value_try: number
+}
+
+export interface OrderGenerateResponse {
+  created: Order[]
+  skipped_existing: number
+  message: string
+}
+
+// --- Olaylar ve kök neden --------------------------------------------------
+
+export type RootCause = 'INSAN' | 'YONTEM' | 'MALZEME' | 'MAKINE' | 'OLCUM'
+export type EventType = 'STOCKOUT' | 'DELAY' | 'QUALITY' | 'EXPIRY'
+
+export interface StockoutEvent {
+  id: number
+  site_id: number
+  site_code: string
+  catalog_id: number | null
+  code: string | null
+  display_name: string | null
+  category: string
+  event_type: EventType
+  event_type_label: string
+  root_cause: RootCause
+  root_cause_label: string
+  occurred_at: string
+  note: string | null
+  reported_by: string | null
+}
+
+export interface StockoutEventCreate {
+  site_id: number
+  catalog_id?: number | null
+  category: string
+  event_type: EventType
+  root_cause: RootCause
+  occurred_at?: string | null
+  note?: string | null
+}
+
+export interface ParetoBar {
+  root_cause: string
+  label: string
+  count: number
+  share: number
+  cumulative_share: number
+}
+
+export interface ParetoResponse {
+  bars: ParetoBar[]
+  total_events: number
+  /** Olayların %80'ini açıklayan kök nedenler (hayati azınlık). */
+  vital_few: string[]
+  by_event_type: Record<string, number>
+}
+
+// --- Katalog analizi -------------------------------------------------------
+
+export interface ItemDecision {
+  code: string
+  display_name: string
+  category: string
+  subcategory: string | null
+  site_code: string | null
+  site_name: string | null
+
+  policy: string
+  policy_label: string
+  review_policy: string
+  demand_model_type: string
+  policy_rationale: string
+  policy_overridden_by_criticality: boolean
+
+  expected_demand_annual: number
+  expected_demand_lead_time: number
+  demand_std_lead_time: number
+
+  service_level: number
+  z_value: number
+  safety_stock: number
+  reorder_point: number
+  min_level: number
+  max_level: number
+  suggested_order_quantity: number
+
+  current_stock: number | null
+  stock_gap: number | null
+  stock_status: StockStatus
+
+  unit_cost_try: number
+  annual_usage_value_try: number
+  total_annual_cost_try: number
+
+  criticality_class: CriticalityClass
+  criticality_label: string
+  abc_class: AbcClass | null
+  priority: number | null
+  priority_label: string | null
+
+  lead_time_days: number
+  lead_time_std_days: number
+  shelf_life_days: number | null
+
+  /** Politikaya özgü ek alanlar (kritik oran, atık tahmini vb.). */
+  extras: Record<string, unknown>
+  warnings: string[]
+}
+
+export interface CatalogKpi {
+  item_count: number
+  site_count: number
+  category_count: number
+  total_stock_value_try: number
+  total_annual_cost_try: number
+  total_expected_demand_annual: number
+  reorder_triggered_count: number
+  warning_count: number
+  /** Stok açığı olan HAYATİ kalemler — ABC'de C olsalar bile en öncelikli. */
+  vital_at_risk_count: number
+  reorder_triggered_items: Array<{
+    code: string
+    display_name: string
+    site_code: string | null
+    suggested_order_quantity: number
+    criticality_class: CriticalityClass
+  }>
+}
+
+export interface AbcBucket {
+  item_count: number
+  item_share: number
+  value: number
+  value_share: number
+}
+
+export interface CatalogAnalysis {
+  site_code: string | null
+  decisions: ItemDecision[]
+  kpi: CatalogKpi
+  abc_distribution: Record<string, AbcBucket>
+  abc_curve: Array<Record<string, unknown>>
+  warnings: string[]
+}
+
+export interface SiteSummary {
+  site_code: string
+  site_name: string
+  item_count: number
+  stock_value_try: number
+  reorder_triggered_count: number
+  vital_at_risk_count: number
+  open_order_count: number
+}
+
+export interface OverviewResponse {
+  kpi: CatalogKpi
+  abc_distribution: Record<string, AbcBucket>
+  sites: SiteSummary[]
+  open_order_count: number
+  total_open_order_value_try: number
+}
+
+// --- Denetim izi -----------------------------------------------------------
+
+export interface AuditLogEntry {
+  id: number
+  at: string
+  username: string
+  action: string
+  entity_type: string
+  entity_id: string | null
+  detail: string | null
+}

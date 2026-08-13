@@ -1,0 +1,151 @@
+/**
+ * Sipariş Takip Sayfası
+ * =======================
+ *
+ * Kanban panosu + otomatik öneri üretimi. Öneri üretimi ve durum geçişleri
+ * yönetici yetkisi gerektirir; görüntüleyici panoyu okuyabilir ama eylem
+ * düğmelerini görmez.
+ */
+
+import { useEffect } from 'react'
+import { CheckCircle2, ClipboardList, RefreshCw, Sparkles } from 'lucide-react'
+import { useAuthStore } from '../store/useAuthStore'
+import { useCatalogStore } from '../store/useCatalogStore'
+import { OrderBoard } from '../components/OrderBoard'
+import { ErrorBanner, InfoBanner, Spinner } from '../components/ui'
+import { formatCompactCurrency, formatInteger } from '../lib/format'
+
+export function OrdersPage() {
+  const board = useCatalogStore((state) => state.board)
+  const loading = useCatalogStore((state) => state.loadingBoard)
+  const refreshing = useCatalogStore((state) => state.refreshing)
+  const pending = useCatalogStore((state) => state.actionPending)
+  const error = useCatalogStore((state) => state.error)
+  const notice = useCatalogStore((state) => state.notice)
+  const selectedSiteId = useCatalogStore((state) => state.selectedSiteId)
+  const sites = useCatalogStore((state) => state.sites)
+
+  const loadBoard = useCatalogStore((state) => state.loadBoard)
+  const generateSuggestions = useCatalogStore((state) => state.generateSuggestions)
+  const moveOrder = useCatalogStore((state) => state.moveOrder)
+  const clearMessages = useCatalogStore((state) => state.clearMessages)
+
+  const isAdmin = useAuthStore((state) => Boolean(state.user?.is_admin))
+
+  useEffect(() => {
+    void loadBoard()
+  }, [loadBoard, selectedSiteId])
+
+  const siteName =
+    selectedSiteId === null
+      ? 'Tüm Yerleşkeler'
+      : (sites.find((s) => s.id === selectedSiteId)?.name ?? 'Yerleşke')
+
+  if (loading && !board) {
+    return (
+      <div className="flex items-center justify-center gap-3 py-24 text-slate-500">
+        <Spinner className="size-5" />
+        <span className="text-sm">Sipariş panosu yükleniyor…</span>
+      </div>
+    )
+  }
+
+  if (error && !board) {
+    return <ErrorBanner message={error} onRetry={() => void loadBoard()} />
+  }
+
+  if (!board) return null
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-sm font-semibold tracking-wide text-slate-900 uppercase">
+            Sipariş Takip · {siteName}
+          </h2>
+          <p className="mt-0.5 text-xs text-slate-500">
+            {formatInteger(board.open_order_count)} açık sipariş ·{' '}
+            {formatCompactCurrency(board.total_open_value_try)} bağlı tutar
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {(refreshing || pending) && (
+            <span className="flex items-center gap-1.5 text-xs text-slate-500">
+              <Spinner className="size-3.5" />
+              İşleniyor
+            </span>
+          )}
+
+          <button
+            type="button"
+            onClick={() => void loadBoard()}
+            disabled={refreshing || pending}
+            className="btn-secondary py-1.5 text-xs"
+          >
+            <RefreshCw className="size-3.5" aria-hidden="true" />
+            Yenile
+          </button>
+
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => void generateSuggestions()}
+              disabled={pending}
+              className="btn-primary py-1.5 text-xs"
+              title="Stok eşiğini aşan kalemler için sipariş önerisi oluştur"
+            >
+              {pending ? <Spinner className="size-3.5" /> : <Sparkles className="size-3.5" />}
+              Öneri Üret
+            </button>
+          )}
+        </div>
+      </div>
+
+      {notice && (
+        <div className="flex items-start gap-3 rounded-lg border border-healthy-200 bg-healthy-50 px-4 py-3">
+          <CheckCircle2
+            className="mt-0.5 size-4 shrink-0 text-healthy-600"
+            aria-hidden="true"
+          />
+          <p className="flex-1 text-sm text-healthy-800">{notice}</p>
+          <button
+            type="button"
+            onClick={clearMessages}
+            className="cursor-pointer text-xs text-healthy-700 underline"
+          >
+            Kapat
+          </button>
+        </div>
+      )}
+
+      {error && <ErrorBanner message={error} />}
+
+      {!isAdmin && (
+        <InfoBanner>
+          Görüntüleyici rolüyle giriş yaptınız: panoyu okuyabilirsiniz, ancak sipariş
+          durumlarını değiştirmek için yönetici yetkisi gerekir.
+        </InfoBanner>
+      )}
+
+      {board.open_order_count === 0 && board.columns.every((c) => c.orders.length === 0) && (
+        <div className="card flex flex-col items-center gap-3 px-6 py-12 text-center">
+          <ClipboardList className="size-10 text-slate-300" aria-hidden="true" />
+          <p className="text-sm font-medium text-slate-600">Henüz sipariş kaydı yok.</p>
+          <p className="max-w-md text-xs text-slate-500">
+            {isAdmin
+              ? '"Öneri Üret" düğmesiyle, stok seviyesi yeniden sipariş noktasının altına düşmüş kalemler için otomatik sipariş önerisi oluşturabilirsiniz.'
+              : 'Bir yönetici öneri ürettiğinde siparişler burada görünecek.'}
+          </p>
+        </div>
+      )}
+
+      <OrderBoard
+        columns={board.columns}
+        canManage={isAdmin}
+        pending={pending}
+        onMove={(orderId, toStatus) => void moveOrder(orderId, toStatus)}
+      />
+    </div>
+  )
+}

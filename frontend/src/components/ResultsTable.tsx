@@ -33,6 +33,8 @@ type SortKey = keyof Pick<
   | 'reorder_point'
   | 'current_stock'
   | 'total_annual_cost_try'
+  | 'min_level'
+  | 'max_level'
 >
 
 interface ColumnDef {
@@ -43,6 +45,56 @@ interface ColumnDef {
   align: 'left' | 'right'
   render: (row: DecisionRow) => string
 }
+
+/**
+ * Basit görünüm — teknik olmayan kullanıcılar için.
+ *
+ * Weibull şekil parametresi, EOQ ve güvenlik stoku yerine tek bir kural
+ * gösterilir: "stok Min'e düşünce Max'a kadar doldur". Aynı hesabın iki
+ * farklı okur kitlesine sunulması gerekiyor; depo sorumlusuna k = 2,50
+ * göstermek bilgi değil gürültüdür.
+ */
+const SIMPLE_COLUMNS: ColumnDef[] = [
+  {
+    key: 'display_name',
+    label: 'Donanım Türü',
+    align: 'left',
+    render: (row) => row.display_name,
+  },
+  {
+    key: 'min_level',
+    label: 'Min',
+    title: 'Stok bu seviyeye düştüğünde sipariş açılmalı (yeniden sipariş noktası).',
+    align: 'right',
+    render: (row) => formatDecimal(row.min_level),
+  },
+  {
+    key: 'max_level',
+    label: 'Max',
+    title: 'Sipariş sonrası ulaşılması hedeflenen seviye (ROP + Q*).',
+    align: 'right',
+    render: (row) => formatDecimal(row.max_level),
+  },
+  {
+    key: 'current_stock',
+    label: 'Mevcut Stok',
+    align: 'right',
+    render: (row) => (row.current_stock === null ? '—' : formatDecimal(row.current_stock)),
+  },
+  {
+    key: 'economic_order_quantity',
+    label: 'Sipariş Miktarı',
+    title: 'Sipariş açıldığında verilecek miktar.',
+    align: 'right',
+    render: (row) => formatDecimal(row.economic_order_quantity),
+  },
+  {
+    key: 'total_annual_cost_try',
+    label: 'Yıllık Maliyet',
+    align: 'right',
+    render: (row) => formatCurrency(row.total_annual_cost_try),
+  },
+]
 
 const COLUMNS: ColumnDef[] = [
   {
@@ -119,6 +171,9 @@ const STATUS_PRIORITY: Record<DecisionRow['stock_status'], number> = {
 export function ResultsTable({ rows }: { rows: DecisionRow[] }) {
   const [sortKey, setSortKey] = useState<SortKey | null>(null)
   const [descending, setDescending] = useState(true)
+  const [simpleView, setSimpleView] = useState(false)
+
+  const columns = simpleView ? SIMPLE_COLUMNS : COLUMNS
 
   const exportCsv = useKdsStore((state) => state.exportCsv)
   const exporting = useKdsStore((state) => state.exporting)
@@ -164,25 +219,52 @@ export function ResultsTable({ rows }: { rows: DecisionRow[] }) {
   return (
     <Card
       title="Karar Destek Tablosu"
-      subtitle="Donanım türü başına optimum sipariş politikası. Başlıklara tıklayarak sıralayabilirsiniz."
+      subtitle={
+        simpleView
+          ? 'Basit görünüm: stok Min seviyesine düşünce Max seviyesine kadar tamamlanır.'
+          : 'Donanım türü başına optimum sipariş politikası. Başlıklara tıklayarak sıralayabilirsiniz.'
+      }
       actions={
-        <button
-          type="button"
-          onClick={() => void exportCsv('results')}
-          disabled={exporting}
-          className="btn-secondary py-1.5 text-xs"
-        >
-          {exporting ? <Spinner className="size-3.5" /> : <Download className="size-3.5" aria-hidden="true" />}
-          CSV İndir
-        </button>
+        <div className="flex items-center gap-2">
+          <div className="inline-flex rounded-lg border border-slate-300 p-0.5">
+            <button
+              type="button"
+              onClick={() => setSimpleView(true)}
+              className={`cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                simpleView ? 'bg-brand-600 text-white' : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              Basit
+            </button>
+            <button
+              type="button"
+              onClick={() => setSimpleView(false)}
+              className={`cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                !simpleView ? 'bg-brand-600 text-white' : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              Teknik
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void exportCsv('results')}
+            disabled={exporting}
+            className="btn-secondary py-1.5 text-xs"
+          >
+            {exporting ? <Spinner className="size-3.5" /> : <Download className="size-3.5" aria-hidden="true" />}
+            CSV İndir
+          </button>
+        </div>
       }
       className="overflow-hidden"
     >
       <div className="thin-scroll -mx-5 -my-5 overflow-x-auto">
-        <table className="w-full min-w-[900px] text-sm">
+        <table className={`w-full text-sm ${simpleView ? 'min-w-[720px]' : 'min-w-[900px]'}`}>
           <thead>
             <tr className="border-b border-slate-200 bg-slate-50">
-              {COLUMNS.map((column) => {
+              {columns.map((column) => {
                 const isActive = sortKey === column.key
                 return (
                   <th
@@ -228,7 +310,7 @@ export function ResultsTable({ rows }: { rows: DecisionRow[] }) {
                   STATUS_PRESENTATION[row.stock_status].rowClass
                 }`}
               >
-                {COLUMNS.map((column) => (
+                {columns.map((column) => (
                   <td
                     key={column.key}
                     className={`px-3 py-2.5 whitespace-nowrap ${

@@ -51,8 +51,10 @@ export function Dashboard() {
     (state) => Boolean(state.failureHistory?.length && state.fleetInventory?.length),
   )
 
+  // Sayfa kabuğu (App.tsx) zaten <main> ve kenar boşluğu sağlıyor; burada
+  // ikinci bir <main> açmak geçersiz HTML üretirdi.
   return (
-    <main className="mx-auto max-w-[1600px] space-y-6 px-6 py-6">
+    <div className="space-y-6">
       <DataUploader />
       <ParameterPanel />
 
@@ -125,6 +127,6 @@ export function Dashboard() {
           )}
         </Card>
       )}
-    </main>
+    </div>
   )
 }
