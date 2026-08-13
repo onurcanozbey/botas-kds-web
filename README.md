@@ -465,9 +465,11 @@ veya veritabanı ayağa kaldırılmadan test edilebilir.
   kayıt kurum dizininden gelmeli, form yalnızca yetki talebi için kullanılmalıdır.
   Ayrıca kayıt uç noktasında hız sınırlaması (rate limiting) yok — açık bir uç
   nokta olarak kötüye kullanıma açıktır.
-- **Talep akışında bildirim yok.** Yeni bir talep açıldığında ya da sonuçlandığında
-  e-posta/SMS gönderilmez; taraflar arayüzü açtığında görür. Kuyruk sıralaması
-  yanıtlanmamış talepleri öne alarak bu eksiği kısmen telafi eder.
+- **Bildirim yalnızca uygulama içi.** Bekleyen iş, navigasyondaki rozetlerle ve
+  kuyruk sıralamasıyla gösterilir; e-posta/SMS gönderilmez. Rozetler 60 saniyelik
+  yoklamayla tazelenir — gerçek zamanlı taşıma (WebSocket/SSE) kapsam dışıdır, bu
+  yüzden bir talep açıldıktan sonra rozette görünmesi en fazla bir dakika sürebilir.
+  Kullanıcı uygulamayı hiç açmazsa haberdar olmaz.
 - **Şema göçü aracı yok.** SQLite üzerinde `create_all` + seed kullanılıyor; şema
   değişikliği veritabanının yeniden kurulmasını gerektiriyor. Kurumsal dağıtımda
   PostgreSQL + Alembic gerekir.

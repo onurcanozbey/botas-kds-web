@@ -448,9 +448,10 @@ npm run dev
   e-posta doğrulaması ve hız sınırlaması yok; kişinin gerçekten o birimde çalıştığı
   yalnızca onaylayan yöneticinin bilgisine dayanır. Kurumsal dağıtımda kayıt kurum
   dizininden gelmeli, form yalnızca yetki talebi için kullanılmalıdır.
-- **Talep akışında bildirim yok.** Yeni talep açıldığında veya sonuçlandığında
-  e-posta/SMS gönderilmez; taraflar arayüzü açtığında görür. Kuyruk sıralaması
-  yanıtlanmamış talepleri öne alarak bunu kısmen telafi eder.
+- **Bildirim yalnızca uygulama içi.** Navigasyon rozetleri ve kuyruk sıralaması var;
+  e-posta/SMS yok. Rozetler 60 sn yoklamayla tazelendiği için bir talebin rozette
+  görünmesi en fazla bir dakika sürer; uygulamayı hiç açmayan kullanıcı haberdar
+  olmaz. Gerçek zamanlı taşıma (WebSocket/SSE) kapsam dışı.
 - **Şema göçü aracı yok** (Alembic). Şema değişikliği veritabanının yeniden
   kurulmasını gerektirir. Kurumsal dağıtımda PostgreSQL + Alembic.
 - **Geçmiş analiz anlık görüntüsü saklanmıyor**; yalnızca güncel durum ile olay ve
