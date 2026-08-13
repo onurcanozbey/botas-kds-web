@@ -314,36 +314,49 @@ class TokenResponse(BaseModel):
     user: UserProfile
 
 
-class RegisterRequest(BaseModel):
-    """Kendi kaydını oluşturma isteği.
+class UserCreateRequest(BaseModel):
+    """Yöneticinin bir kullanıcı hesabı açması.
 
-    Rol talebi yalnızca `USER` veya `SITE_ADMIN` olabilir; kimse kendini
-    sistem yöneticisi olarak kaydedemez.
+    Kendi kaydını oluşturma (self-service register) akışı kaldırıldı:
+    hesaplar artık yalnızca yönetici tarafından açılır ve şifre kullanıcıya
+    yönetici tarafından verilir. Böylece "bu kişi gerçekten bu birimde
+    çalışıyor mu?" sorusu, açık bir kayıt formunun değil, hesabı açan
+    yöneticinin sorumluluğunda olur.
+
+    Hesap doğrudan ETKİN açılır — onay bekleme adımı, kaydı zaten yetkili
+    birinin oluşturduğu bu akışta gereksiz bir ara durum olurdu.
     """
 
     username: str = Field(..., min_length=3, max_length=64, pattern=r"^[a-zA-Z0-9._-]+$")
     full_name: str = Field(..., min_length=3, max_length=120)
-    email: str = Field(..., min_length=5, max_length=160)
+    email: str | None = Field(None, max_length=160)
     # 72 bayt üst sınırı bcrypt'ten gelir: daha uzun şifreleri sessizce
     # kırpar, bu da kullanıcının farkında olmadığı bir güvenlik kaybı olurdu.
     password: str = Field(..., min_length=8, max_length=72)
-    site_id: int = Field(..., gt=0, description="Bağlı olunan yerleşke (zorunlu)")
-    requested_role: Literal["USER", "SITE_ADMIN"] = "USER"
+    role: RoleLiteral = "USER"
+    site_id: int | None = Field(
+        None, gt=0, description="Sistem yöneticisi ve görüntüleyici dışında zorunlu"
+    )
     title: str | None = Field(None, max_length=120)
     phone: str | None = Field(None, max_length=32)
 
 
-class RegisterResponse(BaseModel):
-    username: str
-    full_name: str
-    site_name: str
-    requested_role: str
-    status: UserStatusLiteral
-    message: str
+class UserUpdateRequest(BaseModel):
+    """Mevcut hesabın güncellenmesi (şifre sıfırlama dahil)."""
+
+    full_name: str | None = Field(None, min_length=3, max_length=120)
+    email: str | None = Field(None, max_length=160)
+    title: str | None = Field(None, max_length=120)
+    phone: str | None = Field(None, max_length=32)
+    role: RoleLiteral | None = None
+    site_id: int | None = Field(None, gt=0)
+    status: UserStatusLiteral | None = None
+    #: Doluysa şifre sıfırlanır. Boş bırakılırsa mevcut şifre korunur.
+    password: str | None = Field(None, min_length=8, max_length=72)
 
 
-class PendingUserOut(BaseModel):
-    """Onay bekleyen kayıt — yönetici listesinde gösterilir."""
+class UserOut(BaseModel):
+    """Kullanıcı listesindeki bir kayıt."""
 
     id: int
     username: str
@@ -358,16 +371,12 @@ class PendingUserOut(BaseModel):
     site_id: int | None
     site_name: str | None
     created_at: datetime
-    reviewed_by: str | None
-    reviewed_at: datetime | None
-    review_note: str | None
-
-
-class UserReviewRequest(BaseModel):
-    approve: bool
-    note: str | None = Field(None, max_length=255)
-    #: Onaylarken rol değiştirilebilir (ör. yönetici talebi kullanıcıya çevrilir).
-    override_role: Literal["USER", "SITE_ADMIN"] | None = None
+    last_login_at: datetime | None = None
+    #: Hesabı kimin açtığı/güncellediği. Kayıt akışı kaldırıldıktan sonra
+    #: bu alan "hesabı açan yönetici" anlamına gelir.
+    reviewed_by: str | None = None
+    reviewed_at: datetime | None = None
+    review_note: str | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -392,6 +401,43 @@ class SiteOut(BaseModel):
     depth: int = 0
 
 
+SiteTypeLiteral = Literal[
+    "GENEL_MUDURLUK",
+    "DAIRE_BASKANLIGI",
+    "BOLGE_MUDURLUGU",
+    "ISLETME_MUDURLUGU",
+    "TERMINAL",
+]
+
+
+class SiteCreate(BaseModel):
+    """Yeni bölge/yerleşke tanımı."""
+
+    code: str = Field(
+        ...,
+        min_length=2,
+        max_length=20,
+        pattern=r"^[A-Z0-9_]+$",
+        description="Büyük harf kısa kod (ör. DGI5)",
+    )
+    name: str = Field(..., min_length=3, max_length=160)
+    site_type: SiteTypeLiteral
+    parent_id: int | None = Field(None, gt=0, description="Bağlı olduğu üst birim")
+    city: str | None = Field(None, max_length=60)
+    district: str | None = Field(None, max_length=60)
+    description: str | None = Field(None, max_length=300)
+
+
+class SiteUpdate(BaseModel):
+    name: str | None = Field(None, min_length=3, max_length=160)
+    site_type: SiteTypeLiteral | None = None
+    parent_id: int | None = Field(None, ge=0, description="0 = üst birimi kaldır")
+    city: str | None = Field(None, max_length=60)
+    district: str | None = Field(None, max_length=60)
+    description: str | None = Field(None, max_length=300)
+    is_active: bool | None = None
+
+
 class CategoryInfo(BaseModel):
     """Kategori ve ona atanmış politika profili."""
 
@@ -404,6 +450,50 @@ class CategoryInfo(BaseModel):
     review_policy_label: str
     default_demand_model: str
     item_count: int
+    is_active: bool = True
+    #: Yerleşik (kodda tanımlı) kategori mi? Yerleşikler silinemez —
+    #: hesaplama motorlarının varsayılan eşlemesi onlara dayanır.
+    is_builtin: bool = False
+
+
+InventoryPolicyLiteral = Literal[
+    "WEIBULL_EOQ",
+    "NEWSVENDOR_FEFO",
+    "EOQ_PERIODIC",
+    "MINMAX_CRITICAL",
+    "MRP_LITE",
+]
+
+
+class CategoryCreate(BaseModel):
+    """Yeni kategori tanımı.
+
+    `category` bir KOD'dur (kalem kayıtlarında saklanır, değişmez);
+    `label` arayüzde görünen Türkçe addır.
+    """
+
+    category: str = Field(
+        ...,
+        min_length=2,
+        max_length=40,
+        pattern=r"^[A-Za-z0-9_]+$",
+        description="Kısa kod; harf, rakam ve alt çizgi",
+    )
+    label: str = Field(..., min_length=2, max_length=80)
+    policy: InventoryPolicyLiteral = Field(
+        ..., description="Bu kategorinin hesaplama motoru"
+    )
+    default_demand_model: Literal["WEIBULL", "MOVING_AVERAGE", "WEIGHTED_MOVING_AVERAGE"] = (
+        "MOVING_AVERAGE"
+    )
+    service_level: float = Field(0.95, gt=0.5, lt=1.0)
+    review_policy: Literal["CONTINUOUS", "PERIODIC"] | None = None
+    review_period_days: int | None = Field(None, gt=0, le=365)
+    default_order_cost_try: float | None = Field(None, ge=0)
+    default_holding_cost_rate: float | None = Field(None, gt=0, le=5)
+    default_lead_time_days: float | None = Field(None, ge=0)
+    default_lead_time_std_days: float | None = Field(None, ge=0)
+    annual_horizon_months: float = Field(12.0, gt=0, le=60)
 
 
 # ---------------------------------------------------------------------------
@@ -479,6 +569,12 @@ class CategoryParameterOut(BaseModel):
 
 
 class CategoryParameterUpdate(BaseModel):
+    label: str | None = Field(None, min_length=2, max_length=80)
+    policy: InventoryPolicyLiteral | None = None
+    default_demand_model: (
+        Literal["WEIBULL", "MOVING_AVERAGE", "WEIGHTED_MOVING_AVERAGE"] | None
+    ) = None
+    is_active: bool | None = None
     service_level: float | None = Field(None, gt=0.5, lt=1.0)
     review_policy: Literal["CONTINUOUS", "PERIODIC"] | None = None
     review_period_days: int | None = Field(None, gt=0, le=365)
@@ -914,8 +1010,10 @@ class NotificationCounts(BaseModel):
     unanswered_tickets: int
     #: Karar bekleyen sipariş önerileri (Sipariş Takip).
     orders_awaiting_action: int
-    #: Onay bekleyen kullanıcı kayıtları (Kullanıcı Onayları).
-    pending_users: int
     #: Toplam. Sunucuda toplanıyor ki istemcinin ayrı bir toplama kuralı
     #: olmasın; ileride yeni bir sayaç eklendiğinde arayüz değişmeden dahil olur.
     total: int
+
+    # Not: "onay bekleyen kullanıcı" sayacı kaldırıldı. Hesaplar artık
+    # yalnızca yönetici tarafından açıldığı için bekleyen bir kayıt kuyruğu
+    # yok; her zaman sıfır dönen bir sayaç tutmak yanıltıcı olurdu.

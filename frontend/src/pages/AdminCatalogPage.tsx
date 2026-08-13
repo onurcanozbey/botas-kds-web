@@ -14,8 +14,9 @@
  */
 
 import { useEffect, useState } from 'react'
-import { Ban, Save, Settings2, Table2 } from 'lucide-react'
+import { Ban, PackagePlus, Save, Settings2, Table2 } from 'lucide-react'
 import {
+  createCatalogItem,
   deactivateCatalogItem,
   fetchCatalog,
   fetchCategories,
@@ -24,11 +25,13 @@ import {
   updateCatalogItem,
   updateParameters,
 } from '../api/client'
+import { CatalogItemForm } from '../components/CatalogItemForm'
 import { Card, ErrorBanner, Spinner } from '../components/ui'
 import { formatCurrency, formatPercent } from '../lib/format'
 import { POLICY_BADGE, VED_BADGE } from '../lib/labels'
 import type {
   CatalogItem,
+  CatalogItemCreate,
   CategoryInfo,
   CategoryParameter,
   CriticalityClass,
@@ -329,6 +332,27 @@ export function AdminCatalogPage() {
   const [catalog, setCatalog] = useState<CatalogItem[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [itemFormOpen, setItemFormOpen] = useState(false)
+  const [creating, setCreating] = useState(false)
+
+  /** Yeni kalemi ekler ve listeyi tazeler. */
+  const handleCreateItem = async (payload: CatalogItemCreate) => {
+    setCreating(true)
+    setError(null)
+    try {
+      const created = await createCatalogItem(payload)
+      // Listeyi yeniden çekmek yerine yerinde ekliyoruz: sunucu zaten
+      // oluşturulan kaydın tamamını döndürüyor.
+      setCatalog((current) => [...current, created])
+      setItemFormOpen(false)
+      return true
+    } catch (caught) {
+      setError(toErrorMessage(caught))
+      return false
+    } finally {
+      setCreating(false)
+    }
+  }
 
   useEffect(() => {
     Promise.all([fetchParameters(), fetchCategories(), fetchCatalog()])
@@ -407,9 +431,29 @@ export function AdminCatalogPage() {
         <Card
           title="Envanter Kalemleri"
           subtitle="Kritiklik (VED), birim maliyet ve tedarik süresi dağılımı düzenlenebilir."
-          className="overflow-hidden"
+          actions={
+            <button
+              type="button"
+              onClick={() => setItemFormOpen((open) => !open)}
+              className="btn-primary py-1.5 text-xs"
+            >
+              <PackagePlus className="size-3.5" aria-hidden="true" />
+              {itemFormOpen ? 'Vazgeç' : 'Ürün ekle'}
+            </button>
+          }
         >
-          <div className="thin-scroll -mx-5 -my-5 max-h-[36rem] overflow-auto">
+          {itemFormOpen && (
+            <div className="mb-5">
+              <CatalogItemForm
+                categories={categories}
+                pending={creating}
+                onCancel={() => setItemFormOpen(false)}
+                onSubmit={handleCreateItem}
+              />
+            </div>
+          )}
+
+          <div className="thin-scroll -mx-5 max-h-[36rem] overflow-auto">
             <table className="w-full min-w-[760px] text-sm">
               <thead className="sticky top-0 bg-slate-50">
                 <tr className="border-b border-slate-200">

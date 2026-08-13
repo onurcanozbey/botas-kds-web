@@ -23,7 +23,8 @@ from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..core import data_generator as gen
-from ..core.enums import UserRole, UserStatus
+from ..core.enums import CATEGORY_LABELS, UserRole, UserStatus, label_for
+from ..core.policy_router import CATEGORY_POLICY, default_demand_model
 from ..core.timeutil import utcnow
 from ..security import hash_password
 from .base import SessionLocal, create_all, drop_all
@@ -47,8 +48,9 @@ def _seed_users(session: Session, sites: dict[str, Site]) -> None:
     """Demo hesapları.
 
     Dört rolün her birinden en az bir örnek üretilir ki sistemin yetki
-    kapsamı denenebilsin. Ayrıca onay akışını göstermek için bekleyen
-    (PENDING) iki kayıt bırakılır.
+    kapsamı denenebilsin. Hesaplar artık yalnızca yönetici tarafından
+    açıldığı için hepsi ETKİN başlar; durum yönetiminin denenebilmesi
+    amacıyla yalnızca bir tane askıya alınmış hesap bırakılır.
 
     Şifreler ortam değişkeninden okunur; gerçek dağıtımda mutlaka
     değiştirilmelidir.
@@ -113,18 +115,25 @@ def _seed_users(session: Session, sites: dict[str, Site]) -> None:
             "role": UserRole.USER, "site": "LNG",
             "password": user_password, "status": UserStatus.ACTIVE,
         },
-        # Onay bekleyen kayıtlar — kayıt/onay akışını göstermek için.
         {
             "username": "ege.kullanici", "full_name": "Ege Saha Kullanıcısı",
             "email": "ege.kullanici@ornek.botas.gov.tr",
             "role": UserRole.USER, "site": "EGE",
-            "password": user_password, "status": UserStatus.PENDING,
+            "password": user_password, "status": UserStatus.ACTIVE,
         },
         {
-            "username": "trakya.admin", "full_name": "Trakya Yerleşke Yöneticisi Adayı",
+            "username": "trakya.admin", "full_name": "Trakya Yerleşke Yöneticisi",
             "email": "trakya.admin@ornek.botas.gov.tr",
             "role": UserRole.SITE_ADMIN, "site": "TRAKYA",
-            "password": admin_password, "status": UserStatus.PENDING,
+            "password": admin_password, "status": UserStatus.ACTIVE,
+        },
+        # Askıya alınmış bir hesap: durum yönetiminin arayüzde denenebilmesi
+        # için. (Kayıt/onay akışı kaldırıldığından PENDING hesap bırakılmıyor.)
+        {
+            "username": "eski.personel", "full_name": "Ayrılmış Personel",
+            "email": "eski.personel@ornek.botas.gov.tr",
+            "role": UserRole.USER, "site": "SILIVRI",
+            "password": user_password, "status": UserStatus.SUSPENDED,
         },
     ]
 
@@ -140,8 +149,8 @@ def _seed_users(session: Session, sites: dict[str, Site]) -> None:
                 role=entry["role"].value,
                 site_id=sites[site_code].id if site_code else None,
                 status=entry["status"].value,
-                reviewed_by="sistem" if entry["status"] is UserStatus.ACTIVE else None,
-                reviewed_at=utcnow() if entry["status"] is UserStatus.ACTIVE else None,
+                reviewed_by="sistem",
+                reviewed_at=utcnow(),
             )
         )
 
@@ -232,6 +241,14 @@ def _seed_parameters(session: Session) -> None:
         session.add(
             CategoryParameter(
                 category=category,
+                # Tanım alanları: kategoriler artık arayüzden yönetilebiliyor,
+                # bu yüzden yerleşik olanların da etiketi ve motoru kayıtta
+                # duruyor. Aksi halde yerleşikler arayüzde düzenlenemez,
+                # sonradan eklenenlerden farklı davranan bir azınlık olurdu.
+                label=label_for(category, CATEGORY_LABELS),
+                policy=CATEGORY_POLICY[category].value,
+                default_demand_model=default_demand_model(category),
+                is_active=True,
                 service_level=defaults["service_level"],
                 review_policy=defaults["review_policy"],
                 review_period_days=defaults["review_period_days"],

@@ -111,7 +111,9 @@ uvicorn app.main:app --reload --port 8000
 Sunucu ilk açılışta SQLite şemasını kurar ve sentetik veriyi yükler; ayrı bir adım
 gerekmez. Veritabanını sıfırlamak için: `python -m app.db.seed --reset`.
 
-**Demo hesapları:** `admin` / `admin123` (yönetici) · `izleyici` / `viewer123` (görüntüleyici).
+**Demo hesapları:** `admin` / `admin123` (sistem yöneticisi) · `ceyhan.admin` /
+`admin123` (yerleşke yöneticisi) · `ceyhan.kullanici` / `kullanici123` (saha
+kullanıcısı) · `izleyici` / `viewer123` (görüntüleyici).
 
 Çalıştığında:
 
@@ -141,7 +143,7 @@ cd backend
 venv\Scripts\python -m pytest
 ```
 
-265 test dört katmanı kapsar:
+288 test dört katmanı kapsar:
 
 - **Hesaplama motoru** — parametre kurtarma, olasılık sınırları, monotonluk, EOQ
   minimumu, ABC eşikleri, Newsvendor kritik oranı, FEFO, MRP planı.
@@ -188,30 +190,42 @@ başkanlığında koruyucu ekipman ve inşaat malzemesi bulunmaz.
 | Birimin tüm taleplerini karşılama | — | ✔ (kendi birimi) | ✔ (tümü) | — |
 | Analitik ekranlar | — | ✔ (kendi birimi) | ✔ (tümü) | ✔ (tümü) |
 | Sipariş yürütme, stok girişi | — | ✔ | ✔ | — |
-| Kullanıcı kaydı onaylama | — | ✔ (kendi biriminin kullanıcıları) | ✔ (yönetici kayıtları dahil) | — |
-| Katalog / kategori parametreleri | — | — | ✔ | — |
+| Hesap açma / şifre sıfırlama | — | ✔ (kendi biriminde, saha kullanıcısı) | ✔ (her birim, her rol) | — |
+| Ürün (katalog kalemi) ekleme | — | — | ✔ | — |
+| Kategori ve bölge tanımlama | — | — | ✔ | — |
 
 **Kapsam kuralı sunucuda zorlanır.** Yerleşke yöneticisi ve saha kullanıcısı için
 `site_id` filtresi oturumdan türetilir; farklı bir yerleşke istendiğinde `403`
 döner. Arayüzdeki menü gizleme ve kilitli yerleşke etiketi bir güvenlik önlemi
 değil, kullanıcıyı kesin reddedilecek ekranlara götürmeme tercihidir.
 
-### Kayıt ve onay akışı
+### Hesap yönetimi
+
+Sisteme kendi kaydını oluşturarak girmek **mümkün değildir**. Hesaplar yalnızca
+yönetici tarafından açılır; rol seçilir ve şifre kullanıcıya yönetici tarafından
+iletilir.
 
 ```
-Kayıt formu ──▶ hesap PENDING durumunda bekler
+Yönetici → Kullanıcılar → "Hesap aç"
                  │
-                 ├── talep edilen rol USER      ──▶ yerleşke yöneticisi onaylar
-                 └── talep edilen rol SITE_ADMIN ──▶ yalnızca sistem yöneticisi onaylar
-                                                     │
-                                            onay ──▶ ACTIVE (giriş açılır)
-                                            ret  ──▶ REJECTED (giriş kapalı)
+                 ├── Sistem yöneticisi   → her birimde, her rolde hesap açar
+                 └── Yerleşke yöneticisi → yalnızca KENDİ biriminde,
+                                            yalnızca saha kullanıcısı açar
 ```
 
-İkinci kural olmasaydı, kayıt formundan herkes kendini yönetici ilan edip sipariş
-yürütebilirdi. Kayıt formunun yerleşke listesi `GET /api/auth/sites` üzerinden
-kimlik doğrulaması olmadan sunulur — kişi kaydolmadan önce kendi birimini
-seçebilmelidir.
+İkinci kural olmasaydı bir yerleşke yöneticisi kendine ikinci bir yönetici
+hesabı açıp yetki sınırını kendi eliyle genişletebilirdi.
+
+Hesap doğrudan **etkin** açılır — onay bekleme adımı, kaydı zaten yetkili
+birinin oluşturduğu bu akışta hiçbir soruyu yanıtlamayan bir ara durum olurdu.
+Yönetici sonradan şifre sıfırlayabilir, rol/birim değiştirebilir ve hesabı
+askıya alabilir. **Silme yoktur:** kullanıcı talep, sipariş ve denetim
+kayıtlarına referans verir; silmek bu geçmişi sahipsiz bırakırdı.
+
+> Önceki sürümde açık bir kayıt formu ve onay kuyruğu vardı. Kaldırıldı:
+> "bu kişi gerçekten bu birimde çalışıyor mu?" sorusunun tek güvencesi zaten
+> onaylayan yöneticinin bilgisiydi; hesabı doğrudan ona açtırmak aynı güvenceyi
+> bir adım eksiltmeden sağlıyor.
 
 ### Talep (ticket) iş akışı
 
@@ -245,12 +259,12 @@ aynı talebi tekrar açmaya iter.
 
 ## Kullanım Akışı
 
-Giriş ekranında iki sekme vardır — **Yönetici** ve **Kullanıcı**. Sekme yetkiyi
-belirlemez (rol sunucudaki hesap kaydından gelir); yalnızca giriş sonrası açılacak
-sayfayı seçer.
+Giriş ekranı tek bir formdur; giriş sonrası açılacak sayfa kullanıcının rolünden
+türetilir (saha kullanıcısı kendi portalına, diğerleri panoya).
 
-Giriş yaptıktan sonra üst şeritteki **yerleşke seçicisi** tüm sayfaları filtreler.
-Kapsamı sınırlı roller için seçici kilitli bir etiket olarak görünür.
+Düzen solda sabit bir **kenar çubuğu**, üstte sayfa başlığı ve **yerleşke
+seçicisi** taşıyan ince bir şerittir. Yerleşke seçicisi tüm sayfaları filtreler;
+kapsamı sınırlı roller için kilitli bir etiket olarak görünür.
 
 | Sayfa | Kim görür | İşlevi |
 | --- | --- | --- |
@@ -261,22 +275,26 @@ Kapsamı sınırlı roller için seçici kilitli bir etiket olarak görünür.
 | **Sipariş Takip** | yönetici, görüntüleyici | Kanban panosu: Önerildi → Verildi → Teslim Alındı |
 | **Kök Neden** | yönetici, görüntüleyici | Ishikawa kategorilerine göre olay kaydı ve Pareto analizi |
 | **CSV Analizi** | yönetici, görüntüleyici | Sisteme kayıtlı olmayan bir veri seti üzerinde hızlı analiz (sonuç veritabanına yazılmaz) |
-| **Kullanıcı Onayları** | yönetici | Bekleyen kayıtları onaylama / reddetme |
+| **Kullanıcılar** | yönetici | Hesap açma, rol/birim değiştirme, şifre sıfırlama, askıya alma |
 | **Stok Girişi** | yönetici | Depoya giriş kaydı; siparişe bağlanırsa o sipariş kapanır |
-| **Katalog & Parametre** | sistem yöneticisi | Kalem kritikliği (VED), maliyetler ve kategori politikaları |
+| **Ürünler & Parametreler** | sistem yöneticisi | Ürün ekleme/listeleme, kritiklik (VED), maliyetler ve kategori politikaları |
+| **Kategori & Bölge** | sistem yöneticisi | Kategori ekleme/listeleme (hesaplama motoru seçimiyle) ve bölge ekleme/listeleme |
 
 Saha kullanıcısı için analitik ve yönetim sayfaları menüde **hiç görünmez**; adres
 çubuğundan girilse bile kendi portalına yönlendirilir.
 
 ### Bildirim rozetleri
 
-Üç menü öğesi, bekleyen iş sayısını kırmızı bir sayaçla gösterir:
+İki menü öğesi, bekleyen iş sayısını kırmızı bir sayaçla gösterir:
 
 | Menü | Sayaç | Ne zaman düşer |
 | --- | --- | --- |
 | **Talep Kuyruğu** | Hiç yanıt almamış açık talepler | Yöneticinin ilk yanıtıyla |
 | **Sipariş Takip** | Karar bekleyen sipariş önerileri | Öneri siparişe çevrildiğinde veya iptal edildiğinde |
-| **Kullanıcı Onayları** | Onay bekleyen kayıtlar | Kayıt onaylandığında veya reddedildiğinde |
+
+> Bir dönem üçüncü bir rozet daha vardı: onay bekleyen kullanıcı kayıtları.
+> Kayıt akışı kaldırılınca bekleyen kayıt kuyruğu da kalmadı; her zaman sıfır
+> dönecek bir sayaç tutmak yanıltıcı olacağından alan tamamen çıkarıldı.
 
 Rozet, **yalnızca eylem bekleyen** işleri sayar — açık iş sayısını değil. Örneğin
 tedarikçide bekleyen bir sipariş (VERİLDİ) sayılmaz: yönetici o an bir şey yapamaz,
@@ -351,17 +369,19 @@ otomatik tanınır.
 | `POST` | `/api/analyze` | Weibull + EOQ zinciri |
 | `POST` | `/api/analyze/export.csv` | Sonuç tablosunu CSV olarak indirir |
 
-**v2 — kalıcılık destekli** (JWT gerektirir; ✱ yalnızca yönetici):
+**v2 — kalıcılık destekli** (JWT gerektirir; ✱ yönetici, ✱✱ yalnızca sistem yöneticisi):
 
 | Yöntem | Yol | Açıklama |
 | --- | --- | --- |
 | `POST` | `/api/auth/token` | Giriş (OAuth2 password flow) |
 | `GET` | `/api/auth/me` | Oturumdaki kullanıcının profili ve kapsamı |
-| `GET` | `/api/auth/sites` | **Kimlik doğrulamasız** — kayıt formunun yerleşke listesi |
-| `POST` | `/api/auth/register` | **Kimlik doğrulamasız** — kayıt talebi (hesap `PENDING` açılır) |
-| `GET` ✱ | `/api/auth/users` | Yönetilebilir kullanıcı kayıtları (kapsama göre daraltılır) |
-| `POST` ✱ | `/api/auth/users/{id}/review` | Kaydı onayla / reddet |
-| `GET` | `/api/sites` · `/api/categories` | Yerleşkeler ve kategori politikaları |
+| `GET` ✱ | `/api/auth/users` | Yönetilebilir hesaplar (kapsama göre daraltılır) |
+| `POST` ✱ | `/api/auth/users` | Hesap aç (rol + şifre yönetici tarafından belirlenir) |
+| `PATCH` ✱ | `/api/auth/users/{id}` | Bilgi/rol/birim güncelle, şifre sıfırla |
+| `DELETE` ✱ | `/api/auth/users/{id}` | Hesabı askıya al (fiziksel silme yok) |
+| `GET` | `/api/sites` · `/api/categories` | Bölgeler ve kategori politikaları |
+| `POST` `PATCH` ✱✱ | `/api/sites` | Bölge ekle / güncelle (pasifleştirme dahil) |
+| `POST` ✱✱ | `/api/categories` | Kategori ekle (hesaplama motoru seçimiyle) |
 | `GET` | `/api/catalog` | Kalem listesi |
 | `POST` `PATCH` `DELETE` ✱ | `/api/catalog` | Kalem ekle / güncelle / pasifleştir |
 | `GET` | `/api/parameters` | Kategori parametreleri |
@@ -389,7 +409,7 @@ otomatik tanınır.
 | `POST` ✱ | `/api/tickets/{id}/resolve` | **İki yanıt yolu:** sipariş üret, ya da gerekçesiyle kapat |
 | `POST` | `/api/tickets/{id}/close` | Kapat (talebi açan kişi de kapatabilir) |
 | `GET` | `/api/tickets/meta/options` | Form seçenekleri ve Türkçe etiketler |
-| `GET` | `/api/notifications` | Navigasyon rozetlerinin sayaçları (üç COUNT, tek istek) |
+| `GET` | `/api/notifications` | Navigasyon rozetlerinin sayaçları (iki COUNT, tek istek) |
 
 Hesaplama CPU-bağımlı ve senkron olduğundan, rotalar `async` olsa da ağır iş
 `anyio.to_thread.run_sync` ile çalışan iş parçacığına devredilir.
@@ -406,10 +426,10 @@ backend/app/
 ├── security.py             bcrypt şifre hash'leme + JWT
 ├── api/
 │   ├── deps.py             get_db / get_current_user / rol + yerleşke kapsamı
-│   ├── site_view.py        Yerleşke hiyerarşisi dönüşümü (iki rotanın ortak kodu)
+│   ├── site_view.py        Bölge hiyerarşisi dönüşümü (ortak kod)
 │   ├── routes.py           v1 CSV akışı
-│   ├── routes_auth.py      Giriş, kayıt, onay ve profil
-│   ├── routes_catalog.py   Katalog CRUD, kategori parametreleri
+│   ├── routes_auth.py      Giriş, profil ve kullanıcı yönetimi
+│   ├── routes_catalog.py   Ürün/kategori/bölge CRUD ve parametreler
 │   ├── routes_inventory.py Stok, analiz, olaylar, denetim izi
 │   ├── routes_orders.py    Sipariş iş akışı ve Kanban
 │   └── routes_tickets.py   Saha talepleri ve iki yanıt yolu
@@ -432,10 +452,13 @@ backend/app/
 │   └── io_utils.py         CSV/XLSX okuma + şema doğrulama
 ├── db/                     SQLAlchemy modelleri (13 tablo), oturum, seed
 ├── repositories/           Veri erişimi (route'lar buradan çağırır)
-└── tests/                  265 test (pytest)
+│                           catalog · inventory · orders · events · audit
+│                           tickets · users
+└── tests/                  288 test (pytest)
 
 frontend/src/
 ├── App.tsx                 Router, rol bazlı yönlendirme ve sayfa kabuğu
+├── components/AppLayout.tsx  Kenar çubuğu + üst şerit düzeni (AdminLTE deseni)
 ├── api/client.ts           axios istemcisi + hata normalizasyonu
 ├── store/
 │   ├── useAuthStore.ts     Jeton, rol, oturum doğrulama
@@ -444,7 +467,7 @@ frontend/src/
 │   └── useKdsStore.ts      v1 CSV akışı
 ├── types/index.ts          Backend şemasının TypeScript karşılığı
 ├── lib/                    Türkçe biçimlendirme, rozet eşlemeleri
-├── pages/                  11 sayfa (giriş, kayıt, portal, pano, yönetim)
+├── pages/                  11 sayfa (giriş, portal, pano, yönetim)
 └── components/             Kanban, talep listesi/detayı, tablolar, grafikler, formlar
 ```
 
@@ -459,12 +482,10 @@ veya veritabanı ayağa kaldırılmadan test edilebilir.
 - **Kimlik doğrulama PoC düzeyinde.** JWT tabanlı, dört rollü. Kurumsal dizin
   (LDAP/SSO), çok faktörlü doğrulama, jeton iptali ve şifre politikası kapsam dışı.
   Jeton `localStorage`'da tutuluyor; üretimde httpOnly çerez + CSRF koruması önerilir.
-- **Kayıt ve onay akışı PoC düzeyinde.** Kayıt formu açık (kimlik doğrulaması
-  gerektirmez) ve e-posta doğrulaması yapılmaz; kişinin gerçekten o birimde
-  çalıştığı yalnızca onaylayan yöneticinin bilgisine dayanır. Kurumsal dağıtımda
-  kayıt kurum dizininden gelmeli, form yalnızca yetki talebi için kullanılmalıdır.
-  Ayrıca kayıt uç noktasında hız sınırlaması (rate limiting) yok — açık bir uç
-  nokta olarak kötüye kullanıma açıktır.
+- **Hesap açma akışı PoC düzeyinde.** Şifreyi yönetici belirler ve kullanıcıya
+  kendisi iletir; ilk girişte şifre değiştirme zorunluluğu, şifre karmaşıklık
+  kuralı ve süre aşımı yoktur. Kurumsal dağıtımda hesaplar kurum dizininden
+  (LDAP/SSO) gelmeli, panel yalnızca yetki ataması için kullanılmalıdır.
 - **Bildirim yalnızca uygulama içi.** Bekleyen iş, navigasyondaki rozetlerle ve
   kuyruk sıralamasıyla gösterilir; e-posta/SMS gönderilmez. Rozetler 60 saniyelik
   yoklamayla tazelenir — gerçek zamanlı taşıma (WebSocket/SSE) kapsam dışıdır, bu

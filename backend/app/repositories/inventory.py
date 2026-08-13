@@ -21,8 +21,9 @@ from ..db.models import (
     InventorySnapshot,
     Order,
     Site,
+    User,
 )
-from ..core.enums import OrderStatus
+from ..core.enums import OrderStatus, UserStatus
 from . import catalog as catalog_repo
 
 
@@ -43,6 +44,23 @@ def get_site(session: Session, site_id: int) -> Site | None:
 
 def get_site_by_code(session: Session, code: str) -> Site | None:
     return session.scalar(select(Site).where(Site.code == code))
+
+
+def count_active_users(session: Session, site_id: int) -> int:
+    """Bu birime bağlı etkin kullanıcı sayısı.
+
+    Birim pasifleştirilmeden önce sorulur: kullanıcısı olan bir birimi
+    kapatmak, o kullanıcıları erişemedikleri bir kapsama hapsederdi.
+    """
+    return int(
+        session.scalar(
+            select(func.count(User.id)).where(
+                User.site_id == site_id,
+                User.status == UserStatus.ACTIVE.value,
+            )
+        )
+        or 0
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -226,6 +244,9 @@ def build_item_contexts(
                     criticality_class=item.criticality_class,
                     shelf_life_days=item.shelf_life_days,
                     service_level=params.service_level if params else 0.95,
+                    # Kategorinin motoru artık kayıttan gelir; hesaplama
+                    # çekirdeği veritabanı tanımadığı için veri olarak taşınır.
+                    policy_override=params.policy if params else None,
                     review_policy_override=params.review_policy if params else None,
                     review_period_days=params.review_period_days if params else None,
                     annual_horizon_months=params.annual_horizon_months if params else 12.0,

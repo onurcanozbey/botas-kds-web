@@ -30,7 +30,6 @@ from fastapi import APIRouter
 from ..core.enums import UserRole
 from ..repositories import orders as orders_repo
 from ..repositories import tickets as tickets_repo
-from ..repositories import users as users_repo
 from ..schemas import NotificationCounts
 from .deps import CurrentUser, DbSession, resolve_site_scope
 
@@ -50,21 +49,16 @@ async def notification_counts(
         # Sıfırlarla dönüyoruz, 403 değil: arayüz bu uç noktayı her oturum
         # için çağırıyor ve rolü ayrıca denetlemek zorunda kalmamalı.
         return NotificationCounts(
-            unanswered_tickets=0,
-            orders_awaiting_action=0,
-            pending_users=0,
-            total=0,
+            unanswered_tickets=0, orders_awaiting_action=0, total=0
         )
 
     site_id = resolve_site_scope(user, None)
 
     unanswered = tickets_repo.count_unanswered(session, site_id=site_id)
     awaiting_orders = orders_repo.count_awaiting_action(session, site_id=site_id)
-    pending = users_repo.count_pending(session, user)
 
     return NotificationCounts(
         unanswered_tickets=unanswered,
         orders_awaiting_action=awaiting_orders,
-        pending_users=pending,
-        total=unanswered + awaiting_orders + pending,
+        total=unanswered + awaiting_orders,
     )

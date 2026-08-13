@@ -36,9 +36,9 @@ ADMIN_USER = "admin"
 ADMIN_PASSWORD = "admin123"
 
 # Arayüzdeki (frontend/src/index.css) seri paletiyle birebir aynı renkler.
-SERIES = ["#1f4e9c", "#e0761b", "#178a72", "#b0357a", "#6b4fc4", "#8a7413"]
-BRAND = "#1f4e9c"
-BRAND_LIGHT = "#b4cded"
+SERIES = ["#b3151d", "#1f4e9c", "#178a72", "#e0761b", "#6b4fc4", "#8a7413"]
+BRAND = "#b3151d"
+BRAND_LIGHT = "#f6c2c6"
 CRITICAL = "#ef4444"
 CAUTION = "#f59e0b"
 HEALTHY = "#22c55e"
@@ -249,11 +249,11 @@ def figure_architecture() -> None:
     # --- İstemci ---
     ax.text(15, 55, "TARAYICI", fontsize=8.5, fontweight="bold", color=BRAND, ha="center")
     ax.text(15, 52.4, "React · TypeScript · Zustand", fontsize=6.6, color="#64748b", ha="center")
-    box(2, 43, 26, 6.5, "Giriş  ·  Rol korumalı rotalar", "#eef4fb", BRAND_LIGHT)
+    box(2, 43, 26, 6.5, "Giriş  ·  Rol korumalı rotalar", "#fdf2f3", BRAND_LIGHT)
     box(2, 33.5, 26, 7.5, "7 sayfa: Genel Özet · Envanter\nSipariş Kanban · Kök Neden · Yönetim",
-        "#eef4fb", BRAND_LIGHT)
-    box(2, 24, 26, 6.5, "Zustand global durum\n(yerleşke filtresi)", "#eef4fb", BRAND_LIGHT, bold=True)
-    box(2, 14.5, 26, 6.5, "recharts grafikleri", "#eef4fb", BRAND_LIGHT)
+        "#fdf2f3", BRAND_LIGHT)
+    box(2, 24, 26, 6.5, "Zustand global durum\n(yerleşke filtresi)", "#fdf2f3", BRAND_LIGHT, bold=True)
+    box(2, 14.5, 26, 6.5, "recharts grafikleri", "#fdf2f3", BRAND_LIGHT)
 
     # --- Sunucu ---
     ax.text(68, 55, "SUNUCU", fontsize=8.5, fontweight="bold", color=BRAND, ha="center")

@@ -7,24 +7,31 @@
    -> bg-brand-600, text-brand-600, border-brand-600).
 --------------------------------------------------------------------------- */
 @theme {
-  /* Kurumsal ana renk (lacivert-mavi) */
-  --color-brand-50: #eef4fb;
-  --color-brand-100: #d8e6f6;
-  --color-brand-200: #b4cded;
-  --color-brand-300: #82ace0;
-  --color-brand-400: #4f85d0;
-  --color-brand-500: #2e66bb;
-  --color-brand-600: #1f4e9c;
-  --color-brand-700: #1a3e7d;
-  --color-brand-800: #173463;
-  --color-brand-900: #142c52;
+  /* Kurumsal ana renk — BOTAŞ kırmızısı.
+     Panel kırmızı/beyaz ağırlıklı olduğu için ana renk artık lacivert değil
+     kırmızı. Bu bir sorun doğuruyor: kırmızı, stok uyarılarında da
+     "kritik" anlamı taşıyor. Ayrımı TON üzerinden kuruyoruz — marka
+     kırmızısı koyu ve doygun (bordoya çalan), uyarı kırmızısı ise parlak
+     ve turuncuya çalan. Yan yana geldiklerinde birbirine karışmıyorlar. */
+  --color-brand-50: #fdf2f3;
+  --color-brand-100: #fbe0e2;
+  --color-brand-200: #f6c2c6;
+  --color-brand-300: #ec949b;
+  --color-brand-400: #de5f6a;
+  --color-brand-500: #cc3844;
+  --color-brand-600: #b3151d;
+  --color-brand-700: #96131a;
+  --color-brand-800: #7a1218;
+  --color-brand-900: #5f1014;
 
-  /* Durum renkleri - stok uyarı seviyeleri */
-  --color-critical-50: #fef2f2;
-  --color-critical-200: #fecaca;
-  --color-critical-500: #ef4444;
-  --color-critical-600: #dc2626;
-  --color-critical-700: #b91c1c;
+  /* Durum renkleri - stok uyarı seviyeleri.
+     Kritik ton bilerek parlak/turuncumsu: koyu marka kırmızısıyla aynı
+     yüzeyde bulunduğunda ayırt edilebilmeli. */
+  --color-critical-50: #fff1ed;
+  --color-critical-200: #ffc9b5;
+  --color-critical-500: #f2601f;
+  --color-critical-600: #dc4a0d;
+  --color-critical-700: #b53a08;
 
   --color-caution-50: #fffbeb;
   --color-caution-200: #fde68a;
@@ -41,10 +48,10 @@
   /* Grafik serisi paleti - donanım türlerine sırayla atanır.
      Ardışık renkler arasında hem ton hem parlaklık farkı olacak şekilde
      seçildi; böylece renk körlüğünde ve gri baskıda da ayırt edilebilirler. */
-  --color-series-1: #1f4e9c;
-  --color-series-2: #e0761b;
+  --color-series-1: #b3151d;
+  --color-series-2: #1f4e9c;
   --color-series-3: #178a72;
-  --color-series-4: #b0357a;
+  --color-series-4: #e0761b;
   --color-series-5: #6b4fc4;
   --color-series-6: #8a7413;
 

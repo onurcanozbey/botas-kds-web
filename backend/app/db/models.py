@@ -211,12 +211,37 @@ class HardwareCatalog(Base):
 
 
 class CategoryParameter(Base):
-    """Kategori bazlı maliyet varsayılanları ve stok politikası seçimi."""
+    """Kategori TANIMI, maliyet varsayılanları ve stok politikası seçimi.
+
+    Bu tablo başlangıçta yalnızca parametre taşıyordu; kategoriler kodda bir
+    enum'du. Yönetici arayüzden kategori ekleyebilsin diye tanım da buraya
+    taşındı: `label` (Türkçe ad), `policy` (hangi hesaplama motoru) ve
+    `is_active`.
+
+    `core/policy_router.py` hâlâ veritabanı tanımıyor; buradaki `policy`
+    değeri ona `policy_override` parametresiyle veri olarak geçirilir.
+    """
 
     __tablename__ = "category_parameters"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     category: Mapped[str] = mapped_column(String(40), unique=True, index=True)
+
+    #: Arayüzde gösterilen Türkçe ad. Yerleşik kategorilerde enums.py'deki
+    #: etiketle aynı; yeni eklenenlerde yöneticinin girdiği metin.
+    label: Mapped[str | None] = mapped_column(String(80), default=None)
+
+    #: Bu kategorinin hesaplama motoru (InventoryPolicy kodu). None ise
+    #: yerleşik CATEGORY_POLICY tablosuna düşülür.
+    policy: Mapped[str | None] = mapped_column(String(32), default=None)
+
+    #: Kategori için varsayılan talep modeli (WEIBULL / MOVING_AVERAGE ...).
+    default_demand_model: Mapped[str | None] = mapped_column(String(32), default=None)
+
+    #: Pasifleştirilen kategori yeni kalem eklemede seçilemez; mevcut
+    #: kalemler etkilenmez. Fiziksel silme, kaleme referans veren geçmiş
+    #: kayıtları anlamsızlaştırırdı.
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 
     service_level: Mapped[float] = mapped_column(Float, default=0.95)
     review_policy: Mapped[str] = mapped_column(

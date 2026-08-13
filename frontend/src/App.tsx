@@ -2,9 +2,11 @@
  * Uygulama Kabuğu ve Yönlendirme
  * ================================
  *
- * Giriş ve kayıt ekranları kabuğun DIŞINDA (kendi tam ekran düzenleri var);
- * geri kalan sayfalar başlık + navigasyon + alt bilgi içeren ortak kabuğu
- * paylaşır.
+ * Giriş ekranı kabuğun DIŞINDA (kendi tam ekran düzeni var); geri kalan
+ * sayfalar kenar çubuğu + üst şerit içeren ortak kabuğu paylaşır.
+ *
+ * Kayıt (self-service) ekranı kaldırıldı: hesaplar yalnızca yönetici
+ * tarafından açılır.
  *
  * Rollere göre iki ayrı arayüz vardır:
  *
@@ -20,7 +22,7 @@
 
 import { useEffect } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
-import { Footer, Header } from './components/Header'
+import { AppLayout } from './components/AppLayout'
 import {
   ADMIN_HOME,
   RedirectPlainUser,
@@ -30,6 +32,7 @@ import {
   USER_HOME,
 } from './components/RouteGuard'
 import { AdminCatalogPage } from './pages/AdminCatalogPage'
+import { AdminOrgPage } from './pages/AdminOrgPage'
 import { AdminUsersPage } from './pages/AdminUsersPage'
 import { AnalysisPage } from './pages/AnalysisPage'
 import { InventoryPage } from './pages/InventoryPage'
@@ -37,7 +40,6 @@ import { LoginPage } from './pages/LoginPage'
 import { MyTicketsPage } from './pages/MyTicketsPage'
 import { OrdersPage } from './pages/OrdersPage'
 import { OverviewPage } from './pages/OverviewPage'
-import { RegisterPage } from './pages/RegisterPage'
 import { RootCausePage } from './pages/RootCausePage'
 import { StockEntryPage } from './pages/StockEntryPage'
 import { TicketQueuePage } from './pages/TicketQueuePage'
@@ -68,13 +70,7 @@ function AppShell({ children }: { children: React.ReactNode }) {
     return () => window.clearInterval(timer)
   }, [status, refreshNotifications])
 
-  return (
-    <div className="flex min-h-screen flex-col bg-slate-100">
-      <Header />
-      <main className="mx-auto w-full max-w-[1600px] flex-1 px-6 py-6">{children}</main>
-      <Footer />
-    </div>
-  )
+  return <AppLayout>{children}</AppLayout>
 }
 
 type Access = 'any' | 'noPlainUser' | 'admin' | 'superAdmin'
@@ -133,7 +129,6 @@ function AppRoutes() {
   return (
     <Routes>
       <Route path="/giris" element={<LoginPage />} />
-      <Route path="/kayit" element={<RegisterPage />} />
 
       {/* --- Saha kullanıcısı portalı (her role açık) --- */}
       <Route
@@ -219,6 +214,14 @@ function AppRoutes() {
         element={
           <Protected access="superAdmin">
             <AdminCatalogPage />
+          </Protected>
+        }
+      />
+      <Route
+        path="/yonetim/organizasyon"
+        element={
+          <Protected access="superAdmin">
+            <AdminOrgPage />
           </Protected>
         }
       />

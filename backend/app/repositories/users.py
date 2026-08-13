@@ -2,31 +2,29 @@
 Kullanıcı Kayıtlarına Erişim
 ==============================
 
-Bir yöneticinin hangi kullanıcı kayıtlarını yönetebildiği tek bir yerde
-tanımlanır (`manageable_query`). Hem onay listesi hem navigasyondaki bildirim
-rozeti bu sorgudan beslenir.
+Bir yöneticinin hangi kullanıcı hesaplarını yönetebildiği tek bir yerde
+tanımlanır (`manageable_query`). Kullanıcı listesi bu sorgudan beslenir.
 
-Bu paylaşım şart: kapsam koşulu iki yere kopyalansaydı, biri değiştiğinde
-rozet "3 bekleyen kayıt" derken sayfada 2 kayıt görünebilirdi. Kullanıcı
-hangisine güveneceğini bilemez ve tıkladığı rozet onu boş bir listeye
-götürebilirdi.
+Kapsam koşulunun tek yerde durması şart: iki yere kopyalansaydı, biri
+değiştiğinde listeleme ile yetki denetimi ayrışır ve bir yönetici görebildiği
+ama düzenleyemediği (ya da tersi) kayıtlarla karşılaşırdı.
 """
 
 from __future__ import annotations
 
-from sqlalchemy import Select, func, select
-from sqlalchemy.orm import Session
+from sqlalchemy import Select, select
 
-from ..core.enums import UserRole, UserStatus
+from ..core.enums import UserRole
 from ..db.models import User
 
 
 def manageable_query(admin: User) -> Select:
-    """Bu yöneticinin karara bağlayabileceği kullanıcı kayıtları.
+    """Bu yöneticinin yönetebileceği kullanıcı hesapları.
 
     * Yerleşke yöneticisi: yalnızca KENDİ yerleşkesindeki saha kullanıcıları.
-      Başka bir yöneticiyi (kendisi dahil) yönetemez.
-    * Sistem yöneticisi: herkes — yerleşke yöneticisi adayları da dahil.
+      Başka bir yöneticiyi (kendisi dahil) yönetemez — aksi halde kendine
+      ikinci bir yönetici hesabı açıp yetki sınırını genişletebilirdi.
+    * Sistem yöneticisi: herkes.
     """
     query = select(User)
 
@@ -37,14 +35,3 @@ def manageable_query(admin: User) -> Select:
         )
 
     return query
-
-
-def count_pending(session: Session, admin: User) -> int:
-    """Onay bekleyen kayıt sayısı — navigasyon rozetinin kaynağı."""
-    query = manageable_query(admin).where(User.status == UserStatus.PENDING.value)
-
-    # `manageable_query` bir satır sorgusu döndürdüğü için sayıma çeviriyoruz;
-    # böylece kapsam koşulu tekrar yazılmıyor.
-    return int(
-        session.scalar(select(func.count()).select_from(query.subquery())) or 0
-    )

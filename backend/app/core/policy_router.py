@@ -83,6 +83,20 @@ POLICY_RATIONALE: dict[InventoryPolicy, str] = {
 }
 
 
+def _parse_policy(value: str | None) -> InventoryPolicy | None:
+    """Metin politika kodunu enum'a çevirir; tanınmayanı sessizce yok sayar.
+
+    Sessiz yok sayma bilinçli: kategori kaydı elle veya eski bir sürümle
+    bozulmuş olsa bile analiz çökmemeli, yerleşik varsayılana düşmelidir.
+    """
+    if not value:
+        return None
+    try:
+        return InventoryPolicy(value)
+    except ValueError:
+        return None
+
+
 @dataclass(frozen=True)
 class PolicyDecision:
     """Bir kalem için hangi motorun, hangi rejimde çalışacağı."""
@@ -100,12 +114,16 @@ def resolve_policy(
     demand_model_type: str | None = None,
     criticality_class: str | None = None,
     review_policy_override: str | None = None,
+    policy_override: str | None = None,
 ) -> PolicyDecision:
     """Kalem için politika kararını üretir.
 
     Karar sırası:
 
-    1. Kategorinin varsayılan politikası alınır.
+    1. Kategorinin politikası belirlenir. `policy_override` verilmişse o
+       kullanılır — kategoriler artık veritabanından yönetilebildiği için
+       politikayı çağıran katman taşır. Verilmezse yerleşik `CATEGORY_POLICY`
+       tablosuna, o da tanımıyorsa EOQ tabanlı varsayılana düşülür.
     2. Kalem **Hayati (VITAL)** ise ve kategorisi doğal olarak maliyet
        optimizasyonu yapıyorsa (EOQ tabanlı), politika Min-Max'a yükseltilir.
        Gerekçe: hayati bir kalemde stoksuz kalmanın bedeli, fazladan stok
@@ -118,8 +136,14 @@ def resolve_policy(
     Bilinmeyen kategorilerde EOQ tabanlı varsayılana düşülür; bu, yeni bir
     kategori eklendiğinde sistemin çökmesini değil makul bir davranış
     sergilemesini sağlar.
+
+    `policy_override` parametresi bu modülü SAF tutmak için var: kategori
+    tanımları veritabanına taşındı ama bu modül veritabanı tanımaz. Kaydı
+    okuyan katman politikayı buraya veri olarak geçirir.
     """
-    policy = CATEGORY_POLICY.get(category, InventoryPolicy.WEIBULL_EOQ)
+    policy = _parse_policy(policy_override) or CATEGORY_POLICY.get(
+        category, InventoryPolicy.WEIBULL_EOQ
+    )
     overridden = False
 
     if criticality_class == CriticalityClass.VITAL.value and policy in (

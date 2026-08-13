@@ -137,8 +137,51 @@ def update_parameters(
     return diff
 
 
-def category_label(category: str) -> str:
+def category_label(category: str, parameters: CategoryParameter | None = None) -> str:
+    """Kategorinin görünen adı.
+
+    Kayıtta bir etiket varsa o kazanır; yoksa yerleşik enum etiketine, o da
+    yoksa kodun kendisine düşülür. Bu sıralama, yöneticinin eklediği yeni
+    kategorilerin arayüzde ham kod olarak görünmesini engeller.
+    """
+    if parameters is not None and parameters.label:
+        return parameters.label
     return label_for(category, CATEGORY_LABELS)
+
+
+def create_category(session: Session, data: dict) -> CategoryParameter:
+    """Yeni kategori tanımı oluşturur."""
+    created = CategoryParameter(**data)
+    session.add(created)
+    session.flush()
+    return created
+
+
+def category_in_use(session: Session, category: str) -> int:
+    """Bu kategoriye bağlı ETKİN kalem sayısı.
+
+    Kategori pasifleştirilmeden önce sorulur: bağlı kalemi olan bir kategori
+    kapatılırsa o kalemler politikasız kalır.
+    """
+    return int(
+        session.scalar(
+            select(func.count(HardwareCatalog.id)).where(
+                HardwareCatalog.category == category,
+                HardwareCatalog.is_active.is_(True),
+            )
+        )
+        or 0
+    )
+
+
+def policy_by_category(session: Session) -> dict[str, str | None]:
+    """Kategori → politika kodu eşlemesi.
+
+    Hesaplama katmanı bu sözlüğü `resolve_policy(..., policy_override=...)`
+    çağrısına taşır; böylece `core/policy_router.py` veritabanı tanımadan
+    veritabanındaki kararı uygulayabilir.
+    """
+    return {p.category: p.policy for p in list_parameters(session)}
 
 
 def effective_costs(item: HardwareCatalog, parameters: CategoryParameter | None) -> dict:
@@ -179,5 +222,17 @@ def effective_costs(item: HardwareCatalog, parameters: CategoryParameter | None)
     }
 
 
-def supported_category_values() -> list[str]:
-    return [c.value for c in Category]
+def supported_category_values(session: Session | None = None) -> list[str]:
+    """Seçilebilir kategori kodları.
+
+    Oturum verilirse veritabanındaki ETKİN kategoriler döner (yöneticinin
+    eklediklerini de kapsar); verilmezse yerleşik enum listesine düşülür.
+    Bu ikinci yol, oturum gerektirmeyen v1 CSV akışı için korunuyor.
+    """
+    if session is None:
+        return [c.value for c in Category]
+
+    active = [p.category for p in list_parameters(session) if p.is_active]
+    # Kategori satırı hiç yoksa (boş veritabanı) yerleşik listeye düş;
+    # aksi halde arayüzdeki kategori seçici bomboş açılırdı.
+    return active or [c.value for c in Category]

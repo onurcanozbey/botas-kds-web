@@ -252,27 +252,41 @@ export interface UserProfile {
   is_site_scoped: boolean
 }
 
-export interface RegisterRequest {
+export type InventoryPolicyCode =
+  | 'WEIBULL_EOQ'
+  | 'NEWSVENDOR_FEFO'
+  | 'EOQ_PERIODIC'
+  | 'MINMAX_CRITICAL'
+  | 'MRP_LITE'
+
+export type DemandModelCode = 'WEIBULL' | 'MOVING_AVERAGE' | 'WEIGHTED_MOVING_AVERAGE'
+
+/** Yöneticinin bir hesap açması. Kayıt (self-service) akışı kaldırıldı. */
+export interface UserCreateRequest {
   username: string
   full_name: string
-  email: string
   password: string
-  site_id: number
-  requested_role: 'USER' | 'SITE_ADMIN'
+  role: UserRole
+  email?: string | null
+  /** Saha kullanıcısı ve yerleşke yöneticisi için zorunlu. */
+  site_id?: number | null
   title?: string | null
   phone?: string | null
 }
 
-export interface RegisterResponse {
-  username: string
-  full_name: string
-  site_name: string
-  requested_role: string
-  status: UserStatus
-  message: string
+/** Mevcut hesabın güncellenmesi; `password` doluysa şifre sıfırlanır. */
+export interface UserUpdateRequest {
+  full_name?: string
+  email?: string | null
+  title?: string | null
+  phone?: string | null
+  role?: UserRole
+  site_id?: number
+  status?: UserStatus
+  password?: string
 }
 
-export interface PendingUser {
+export interface ManagedUser {
   id: number
   username: string
   full_name: string
@@ -286,16 +300,13 @@ export interface PendingUser {
   site_id: number | null
   site_name: string | null
   created_at: string
+  last_login_at: string | null
+  /** Hesabı açan/güncelleyen yönetici. */
   reviewed_by: string | null
   reviewed_at: string | null
   review_note: string | null
 }
 
-export interface UserReviewRequest {
-  approve: boolean
-  note?: string | null
-  override_role?: 'USER' | 'SITE_ADMIN' | null
-}
 
 export interface TokenResponse {
   access_token: string
@@ -333,6 +344,10 @@ export interface Site {
 export interface CategoryInfo {
   category: string
   label: string
+  /** Pasifleştirilmiş kategori yeni kalemde seçilemez. */
+  is_active: boolean
+  /** Kodda tanımlı kategori mi? Yerleşikler pasifleştirilemez. */
+  is_builtin: boolean
   policy: string
   policy_label: string
   policy_rationale: string
@@ -396,8 +411,14 @@ export interface CategoryParameter {
 }
 
 export type CategoryParameterUpdate = Partial<
-  Omit<CategoryParameter, 'category' | 'label'>
->
+  Omit<CategoryParameter, 'category'>
+> & {
+  /** Kategorinin hesaplama motoru. */
+  policy?: InventoryPolicyCode
+  default_demand_model?: DemandModelCode
+  /** Pasifleştirme; fiziksel silme yok. */
+  is_active?: boolean
+}
 
 // --- Stok ------------------------------------------------------------------
 
@@ -768,8 +789,47 @@ export interface NotificationCounts {
   unanswered_tickets: number
   /** Karar bekleyen sipariş önerileri (Sipariş Takip). */
   orders_awaiting_action: number
-  /** Onay bekleyen kullanıcı kayıtları (Kullanıcı Onayları). */
-  pending_users: number
   /** Sunucuda toplanır; istemcinin ayrı bir toplama kuralı olmaması için. */
   total: number
+}
+
+// --- Kategori ve bölge yönetimi --------------------------------------------
+
+export interface CategoryCreateRequest {
+  /** Kalem kayıtlarında saklanan değişmez kod. */
+  category: string
+  /** Arayüzde görünen Türkçe ad. */
+  label: string
+  /** Bu kategorinin hesaplama motoru — zorunlu bir tercih. */
+  policy: InventoryPolicyCode
+  default_demand_model?: DemandModelCode
+  service_level?: number
+  review_policy?: 'CONTINUOUS' | 'PERIODIC' | null
+  review_period_days?: number | null
+  default_order_cost_try?: number | null
+  default_holding_cost_rate?: number | null
+  default_lead_time_days?: number | null
+  default_lead_time_std_days?: number | null
+  annual_horizon_months?: number
+}
+
+export interface SiteCreateRequest {
+  code: string
+  name: string
+  site_type: SiteType
+  parent_id?: number | null
+  city?: string | null
+  district?: string | null
+  description?: string | null
+}
+
+export interface SiteUpdateRequest {
+  name?: string
+  site_type?: SiteType
+  /** 0 = üst birimi kaldır. */
+  parent_id?: number
+  city?: string | null
+  district?: string | null
+  description?: string | null
+  is_active?: boolean
 }

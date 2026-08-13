@@ -2,14 +2,15 @@
 Yerleşke Görünümü Üretimi
 ===========================
 
-Yerleşke listesi iki farklı yerden istenir:
+``GET /api/sites`` ve bölge yönetimi uç noktaları (ekleme/güncelleme) aynı
+hiyerarşik yapıyı döndürür; bu modül ortak dönüşümü tek bir yerde tutar.
+Aksi halde derinlik hesabı birden çok kopya halinde yaşar ve biri
+düzeltilirken diğeri unutulurdu.
 
-* ``GET /api/sites`` — oturum açmış kullanıcı için (yerleşke seçici).
-* ``GET /api/auth/sites`` — kayıt formu için, kimlik doğrulaması olmadan.
-
-İkisi de aynı hiyerarşik yapıyı üretmek zorunda; bu modül ortak dönüşümü
-tek bir yerde tutar. Aksi halde derinlik hesabı iki kopya halinde yaşar ve
-biri düzeltilirken diğeri unutulur.
+Tarihsel not: bir dönem kayıt formu için kimlik doğrulaması gerektirmeyen
+ikinci bir uç nokta (``/api/auth/sites``) vardı. Kendi kaydını oluşturma
+akışı kaldırılınca o uç nokta da kaldırıldı — gerekçesi kalmamış bir açık
+uç, kurumun birim yapısını gereksiz yere dışarı sunardı.
 """
 
 from __future__ import annotations
@@ -25,13 +26,16 @@ from ..schemas import SiteOut
 _MAX_DEPTH_GUARD = 10
 
 
-def build_site_list(session: Session) -> list[SiteOut]:
-    """Etkin yerleşkeleri, hiyerarşik derinlikleriyle birlikte döndürür.
+def build_site_list(session: Session, *, include_inactive: bool = False) -> list[SiteOut]:
+    """Yerleşkeleri, hiyerarşik derinlikleriyle birlikte döndürür.
 
     ``depth`` yalnızca sunum içindir: arayüz açılır listede girintileme
     yapar. Yetki kapsamıyla ilgisi yoktur.
+
+    ``include_inactive`` bölge yönetim ekranı için: yönetici pasifleştirdiği
+    birimi listede görmeye ve yeniden etkinleştirmeye devam edebilmeli.
     """
-    sites = inventory_repo.list_sites(session)
+    sites = inventory_repo.list_sites(session, include_inactive=include_inactive)
     by_id = {s.id: s for s in sites}
 
     def depth_of(site) -> int:

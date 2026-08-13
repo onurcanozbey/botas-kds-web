@@ -43,9 +43,10 @@ import type {
   StockEntryResponse,
   StockoutEvent,
   StockoutEventCreate,
-  PendingUser,
-  RegisterRequest,
-  RegisterResponse,
+  CategoryCreateRequest,
+  ManagedUser,
+  SiteCreateRequest,
+  SiteUpdateRequest,
   Ticket,
   TicketCreateRequest,
   TicketDetail,
@@ -55,8 +56,9 @@ import type {
   TicketStatus,
   TokenResponse,
   UploadResponse,
+  UserCreateRequest,
   UserProfile,
-  UserReviewRequest,
+  UserUpdateRequest,
 } from '../types'
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL ?? ''
@@ -232,8 +234,10 @@ export async function fetchSites(): Promise<Site[]> {
   return data
 }
 
-export async function fetchCategories(): Promise<CategoryInfo[]> {
-  const { data } = await http.get<CategoryInfo[]>('/categories')
+export async function fetchCategories(includeInactive = false): Promise<CategoryInfo[]> {
+  const { data } = await http.get<CategoryInfo[]>('/categories', {
+    params: { include_inactive: includeInactive || undefined },
+  })
   return data
 }
 
@@ -381,25 +385,54 @@ export async function fetchAuditLog(limit = 100): Promise<AuditLogEntry[]> {
 }
 
 
-// --- Kayıt ve onay ---------------------------------------------------------
+// --- Kullanıcı yönetimi ----------------------------------------------------
+//
+// Kendi kaydını oluşturma (register) akışı kaldırıldı: hesaplar yalnızca
+// yönetici tarafından açılır ve şifre kullanıcıya yönetici tarafından
+// verilir.
 
-export async function register(payload: RegisterRequest): Promise<RegisterResponse> {
-  const { data } = await http.post<RegisterResponse>('/auth/register', payload)
+export async function fetchManagedUsers(status?: string): Promise<ManagedUser[]> {
+  const { data } = await http.get<ManagedUser[]>('/auth/users', { params: { status } })
   return data
 }
 
-export async function fetchManagedUsers(status?: string): Promise<PendingUser[]> {
-  const { data } = await http.get<PendingUser[]>('/auth/users', {
-    params: { status },
-  })
+export async function createUser(payload: UserCreateRequest): Promise<ManagedUser> {
+  const { data } = await http.post<ManagedUser>('/auth/users', payload)
   return data
 }
 
-export async function reviewUser(
+export async function updateUser(
   userId: number,
-  payload: UserReviewRequest,
-): Promise<PendingUser> {
-  const { data } = await http.post<PendingUser>(`/auth/users/${userId}/review`, payload)
+  payload: UserUpdateRequest,
+): Promise<ManagedUser> {
+  const { data } = await http.patch<ManagedUser>(`/auth/users/${userId}`, payload)
+  return data
+}
+
+export async function suspendUser(userId: number): Promise<ManagedUser> {
+  const { data } = await http.delete<ManagedUser>(`/auth/users/${userId}`)
+  return data
+}
+
+// --- Kategori ve bölge yönetimi --------------------------------------------
+
+export async function createCategory(
+  payload: CategoryCreateRequest,
+): Promise<CategoryInfo> {
+  const { data } = await http.post<CategoryInfo>('/categories', payload)
+  return data
+}
+
+export async function createSite(payload: SiteCreateRequest): Promise<Site> {
+  const { data } = await http.post<Site>('/sites', payload)
+  return data
+}
+
+export async function updateSite(
+  siteId: number,
+  payload: SiteUpdateRequest,
+): Promise<Site> {
+  const { data } = await http.patch<Site>(`/sites/${siteId}`, payload)
   return data
 }
 

@@ -15,18 +15,23 @@ from ..core.enums import (
     CATEGORY_LABELS,
     INVENTORY_POLICY_LABELS,
     REVIEW_POLICY_LABELS,
+    Category,
     label_for,
 )
 from ..core.policy_router import default_demand_model, resolve_policy
+from ..db.models import CategoryParameter, Site
 from ..repositories import audit, catalog as catalog_repo, inventory as inventory_repo
 from ..schemas import (
     CatalogItemCreate,
     CatalogItemOut,
     CatalogItemUpdate,
+    CategoryCreate,
     CategoryInfo,
     CategoryParameterOut,
     CategoryParameterUpdate,
+    SiteCreate,
     SiteOut,
+    SiteUpdate,
 )
 from .deps import CurrentUser, DbSession, SuperAdminUser
 from .site_view import build_site_list
@@ -84,8 +89,45 @@ async def list_sites(session: DbSession, _user: CurrentUser) -> list[SiteOut]:
     return build_site_list(session)
 
 
+#: Kodda tanımlı kategoriler. Bunlar silinemez/pasifleştirilemez: hesaplama
+#: motorlarının yerleşik eşlemesi ve sentetik veri üreteci onlara dayanır.
+BUILTIN_CATEGORIES = frozenset(c.value for c in Category)
+
+
+def _to_category_info(
+    category: str,
+    params: CategoryParameter | None,
+    item_count: int,
+) -> CategoryInfo:
+    decision = resolve_policy(
+        category,
+        review_policy_override=params.review_policy if params else None,
+        policy_override=params.policy if params else None,
+    )
+    return CategoryInfo(
+        category=category,
+        label=catalog_repo.category_label(category, params),
+        policy=decision.policy.value,
+        policy_label=INVENTORY_POLICY_LABELS[decision.policy],
+        policy_rationale=decision.rationale,
+        review_policy=decision.review_policy.value,
+        review_policy_label=REVIEW_POLICY_LABELS[decision.review_policy],
+        default_demand_model=(
+            (params.default_demand_model if params else None)
+            or default_demand_model(category)
+        ),
+        item_count=item_count,
+        is_active=params.is_active if params else True,
+        is_builtin=category in BUILTIN_CATEGORIES,
+    )
+
+
 @router.get("/categories", response_model=list[CategoryInfo])
-async def list_categories(session: DbSession, _user: CurrentUser) -> list[CategoryInfo]:
+async def list_categories(
+    session: DbSession,
+    _user: CurrentUser,
+    include_inactive: bool = Query(False, description="Pasif kategorileri de getir"),
+) -> list[CategoryInfo]:
     """Kategoriler ve her birine atanmış politika profili.
 
     Arayüz, "bu kalem neden farklı hesaplanıyor?" sorusunu yanıtlamak için
@@ -94,27 +136,51 @@ async def list_categories(session: DbSession, _user: CurrentUser) -> list[Catego
     counts = catalog_repo.count_by_category(session)
     parameters = {p.category: p for p in catalog_repo.list_parameters(session)}
 
+    # Yerleşik kategoriler, henüz parametre satırı açılmamış olsa bile
+    # listelenir; aksi halde boş bir veritabanında kategori seçici bomboş
+    # açılırdı.
+    codes = sorted(set(parameters) | BUILTIN_CATEGORIES)
+
     output: list[CategoryInfo] = []
-    for category in catalog_repo.supported_category_values():
+    for category in codes:
         params = parameters.get(category)
-        decision = resolve_policy(
-            category,
-            review_policy_override=params.review_policy if params else None,
-        )
-        output.append(
-            CategoryInfo(
-                category=category,
-                label=label_for(category, CATEGORY_LABELS),
-                policy=decision.policy.value,
-                policy_label=INVENTORY_POLICY_LABELS[decision.policy],
-                policy_rationale=decision.rationale,
-                review_policy=decision.review_policy.value,
-                review_policy_label=REVIEW_POLICY_LABELS[decision.review_policy],
-                default_demand_model=default_demand_model(category),
-                item_count=counts.get(category, 0),
-            )
-        )
+        if not include_inactive and params is not None and not params.is_active:
+            continue
+        output.append(_to_category_info(category, params, counts.get(category, 0)))
     return output
+
+
+@router.post(
+    "/categories", response_model=CategoryInfo, status_code=status.HTTP_201_CREATED
+)
+async def create_category(
+    payload: CategoryCreate, session: DbSession, admin: SuperAdminUser
+) -> CategoryInfo:
+    """Yeni kategori tanımlar ve hesaplama motorunu seçer.
+
+    Motor seçimi zorunlu: kategori, sistemde yalnızca bir etiket değil, bir
+    matematik tercihidir. Seçim yapılmadan eklenen bir kategori sessizce
+    Weibull+EOQ'ya düşer ve kullanıcı bunu fark etmezdi.
+    """
+    if catalog_repo.get_parameters(session, payload.category) is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"'{payload.category}' kodlu kategori zaten var.",
+        )
+
+    created = catalog_repo.create_category(session, payload.model_dump())
+
+    audit.record(
+        session,
+        username=admin.username,
+        action="category.create",
+        entity_type="category",
+        entity_id=created.id,
+        detail={"kategori": payload.category, "politika": payload.policy},
+    )
+    session.commit()
+    session.refresh(created)
+    return _to_category_info(payload.category, created, 0)
 
 
 # ---------------------------------------------------------------------------
@@ -138,17 +204,32 @@ async def list_catalog(
 async def create_catalog_item(
     payload: CatalogItemCreate, session: DbSession, admin: SuperAdminUser
 ) -> CatalogItemOut:
-    """Yeni envanter kalemi ekler (yalnızca Yönetici)."""
+    """Yeni envanter kalemi (ürün) ekler (yalnızca Sistem Yöneticisi)."""
     if catalog_repo.get_item_by_code(session, payload.code):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"'{payload.code}' kodlu bir kalem zaten var.",
         )
 
+    # Kategori artık serbest metin değil, seçilebilir bir kayıt. Doğrulamadan
+    # geçmeyen bir kategori kodu, hiçbir politikaya bağlı olmayan ve arayüzde
+    # ham kod olarak görünen sahipsiz bir kalem üretirdi.
+    if payload.category not in catalog_repo.supported_category_values(session):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=(
+                f"'{payload.category}' geçerli bir kategori değil. Önce "
+                "kategori tanımlayın."
+            ),
+        )
+
     data = payload.model_dump()
+    params = catalog_repo.get_parameters(session, payload.category)
     # Talep modeli belirtilmemişse kategorinin varsayılanı kullanılır.
-    data["demand_model_type"] = data.get("demand_model_type") or default_demand_model(
-        payload.category
+    data["demand_model_type"] = (
+        data.get("demand_model_type")
+        or (params.default_demand_model if params else None)
+        or default_demand_model(payload.category)
     )
 
     try:
@@ -266,6 +347,25 @@ async def update_parameters(
             ),
         )
 
+    # Yerleşik kategoriler pasifleştirilemez: sentetik veri üreteci ve
+    # yerleşik politika eşlemesi onlara dayanıyor, kapatılmaları sistemin
+    # kendi verisini tutarsız hale getirirdi.
+    if changes.get("is_active") is False:
+        if category in BUILTIN_CATEGORIES:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Yerleşik kategoriler pasifleştirilemez.",
+            )
+        in_use = catalog_repo.category_in_use(session, category)
+        if in_use:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    f"Bu kategoriye bağlı {in_use} etkin kalem var. Önce "
+                    "kalemleri başka bir kategoriye taşıyın veya pasifleştirin."
+                ),
+            )
+
     diff = catalog_repo.update_parameters(session, parameters, changes)
     if diff:
         audit.record(
@@ -278,3 +378,129 @@ async def update_parameters(
         )
     session.commit()
     return _to_parameter_out(parameters)
+
+
+# ---------------------------------------------------------------------------
+# Bölge (yerleşke) yönetimi
+# ---------------------------------------------------------------------------
+
+def _assert_no_parent_cycle(session, site_id: int, parent_id: int | None) -> None:
+    """Üst birim zincirinin kendine dönmediğini doğrular.
+
+    Döngü oluşursa hiyerarşi derinliği hesabı ve arayüzdeki ağaç sonsuz
+    döngüye girer. Kayıt yazılmadan ÖNCE denetlenir.
+    """
+    seen = {site_id}
+    current = parent_id
+    while current is not None:
+        if current in seen:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Birim kendi alt biriminin altına bağlanamaz.",
+            )
+        seen.add(current)
+        parent = session.get(Site, current)
+        if parent is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Seçilen üst birim bulunamadı.",
+            )
+        current = parent.parent_id
+
+
+@router.post("/sites", response_model=SiteOut, status_code=status.HTTP_201_CREATED)
+async def create_site(
+    payload: SiteCreate, session: DbSession, admin: SuperAdminUser
+) -> SiteOut:
+    """Yeni bölge/yerleşke tanımlar."""
+    if inventory_repo.get_site_by_code(session, payload.code) is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"'{payload.code}' kodlu birim zaten var.",
+        )
+
+    if payload.parent_id is not None and session.get(Site, payload.parent_id) is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Seçilen üst birim bulunamadı.",
+        )
+
+    site = Site(**payload.model_dump())
+    session.add(site)
+    session.flush()
+
+    audit.record(
+        session,
+        username=admin.username,
+        action="site.create",
+        entity_type="site",
+        entity_id=site.id,
+        detail={"kod": site.code, "ad": site.name, "tip": site.site_type},
+    )
+    session.commit()
+
+    # `include_inactive`: pasifleştirme de bu uç noktadan yapılıyor;
+    # yalnızca etkinlere bakan bir liste kendi yanıtını bulamazdı.
+    return next(
+        s for s in build_site_list(session, include_inactive=True) if s.id == site.id
+    )
+
+
+@router.patch("/sites/{site_id}", response_model=SiteOut)
+async def update_site(
+    site_id: int, payload: SiteUpdate, session: DbSession, admin: SuperAdminUser
+) -> SiteOut:
+    """Birim bilgilerini günceller.
+
+    Pasifleştirme burada yapılır (`is_active=false`); fiziksel silme yoktur.
+    Stok, sipariş, talep ve olay kayıtları birime referans verdiği için
+    silme bu geçmişi sahipsiz bırakırdı.
+    """
+    site = session.get(Site, site_id)
+    if site is None:
+        raise HTTPException(status_code=404, detail="Birim bulunamadı.")
+
+    changes = payload.model_dump(exclude_unset=True)
+
+    if "parent_id" in changes:
+        # 0, "üst birimi kaldır" anlamına gelir; şemada ge=0 ile buna izin
+        # verildi çünkü None "alanı gönderme" ile karışırdı.
+        parent_id = changes["parent_id"] or None
+        if parent_id is not None:
+            _assert_no_parent_cycle(session, site_id, parent_id)
+        changes["parent_id"] = parent_id
+
+    if changes.get("is_active") is False:
+        active_users = inventory_repo.count_active_users(session, site_id)
+        if active_users:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    f"Bu birime bağlı {active_users} etkin kullanıcı var. "
+                    "Önce kullanıcıları başka bir birime taşıyın."
+                ),
+            )
+
+    diff: dict[str, dict] = {}
+    for field, value in changes.items():
+        old = getattr(site, field)
+        if old != value:
+            diff[field] = {"onceki": old, "yeni": value}
+            setattr(site, field, value)
+
+    if diff:
+        audit.record(
+            session,
+            username=admin.username,
+            action="site.update",
+            entity_type="site",
+            entity_id=site.id,
+            detail=diff,
+        )
+    session.commit()
+
+    # `include_inactive`: pasifleştirme de bu uç noktadan yapılıyor;
+    # yalnızca etkinlere bakan bir liste kendi yanıtını bulamazdı.
+    return next(
+        s for s in build_site_list(session, include_inactive=True) if s.id == site.id
+    )

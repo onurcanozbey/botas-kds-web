@@ -33,10 +33,16 @@ bazlı inşaat malzemesi MRP ile. Ayrıca kalıcı bir veri katmanı, BOTAŞ'ın
 **18 biriminden** oluşan hiyerarşik yerleşke yapısı, dört rollü yetkilendirme ve
 bir sipariş iş akışı eklendi.
 
-Son aşamada sisteme **sahadan girdi** yolu açıldı: kullanıcılar kendi birimleri
+Sonraki aşamada sisteme **sahadan girdi** yolu açıldı: kullanıcılar kendi birimleri
 için **talep (ticket)** oluşturur, yerleşke yöneticisi bunu ya siparişe dönüştürür
 ya da gerekçesiyle kapatır. Böylece hesaplama motorunun ürettiği "yukarıdan aşağı"
 sipariş önerileriyle sahanın gözlemi aynı kuyrukta buluşur.
+
+Son aşamada sistem **kendi kendini kurabilir** hale getirildi: ürün, kategori,
+bölge ve kullanıcı tanımlarının hepsi arayüzden yönetiliyor. Kategoriler eskiden
+kodda bir enum'du; artık veritabanından geliyor ve her kategori eklenirken
+hesaplama motoru seçiliyor. Kendi kaydını oluşturma akışı kaldırıldı — hesaplar
+yalnızca yönetici tarafından açılıyor.
 
 > **Önemli:** Projedeki tüm veriler **sentetiktir**. BOTAŞ'a ait gerçek donanım,
 > arıza veya envanter verisi kullanılmamıştır (KVKK ve bilgi güvenliği gereği).
@@ -50,12 +56,12 @@ Proje **iki kez** teslim edildi:
 
 | | 1. sürüm | 2. sürüm | 3. sürüm | 4. sürüm (güncel) |
 |---|---|---|---|---|
-| Teknoloji | Tek dosyalık **Streamlit** | **FastAPI + React** | + **SQLAlchemy/SQLite**, JWT | + kayıt/onay, talep akışı |
+| Teknoloji | Tek dosyalık **Streamlit** | **FastAPI + React** | + **SQLAlchemy/SQLite**, JWT | + talep akışı, yönetim panelleri |
 | Kapsam | Tek kategori (IT donanımı) | Tek kategori | **7 kategori, 5 motor** | 7 kategori, 5 motor |
 | Yerleşke | — | — | 3 (temsilî) | **18** (gerçek BOTAŞ birimleri) |
 | Rol | — | — | 2 (yönetici / görüntüleyici) | **4** (+ yerleşke yöneticisi, saha kullanıcısı) |
 | Kalıcılık | Yok | Yok | **Var** (11 tablo) | Var (**13 tablo**) |
-| Test | 8 | 36 | 178 | **265** |
+| Test | 8 | 36 | 178 | **288** |
 | Durum | **Silindi** (`botas_it_kds/`) | — | — | Aktif (`botas-kds-web/`) |
 
 İlk sürümde hesaplama mantığı ile arayüz aynı süreçte iç içeydi. Kavram kanıtı için
@@ -142,7 +148,10 @@ Envanter kalemlerinin hepsi aynı matematikle yönetilemez. Fark parametre fark�
 değil **model** farkıdır: disk *arızalanır*, domates *bozulur*, baret *tükenir ve
 yokluğu işi durdurur*, boru segmanı *projeyle gelir*.
 
-`core/policy_router.py` kalemin kategorisine bakarak motoru seçer:
+`core/policy_router.py` kalemin kategorisine bakarak motoru seçer. Kategori
+tanımları artık **veritabanından** geliyor (yönetici arayüzden ekleyebiliyor);
+modül yine de saf kalıyor — kaydı okuyan katman politikayı `policy_override`
+parametresiyle veri olarak geçiriyor:
 
 | Kategori | Motor | Neden |
 |---|---|---|
@@ -213,7 +222,13 @@ veya veritabanı olmadan test edilebilir.
 | Zaman damgaları **naive UTC** (`core/timeutil.py`) | SQLite saat dilimi bilgisini saklamaz; aware değer yazmak, kayıt yeniden okunduğunda "offset-naive ile offset-aware çıkarılamaz" hatası üretiyordu |
 | Bildirim rozeti yalnızca **eylem bekleyen** işi sayar | Tedarikçide bekleyen sipariş sayılsaydı rozet sürekli yanar, kullanıcı da onu görmezden gelmeye başlardı |
 | Rozetin kapsamı **yetki** kapsamı, arayüzdeki yerleşke filtresi değil | Görünüm filtresi yüzünden bekleyen işin gizlenmesi, sistemin sessizce iş kaybetmesi olurdu |
-| Onay listesi ile rozet **aynı sorgudan** (`repositories/users.py`) | Kapsam koşulu iki yere kopyalansaydı rozet "3 bekliyor" derken sayfada 2 kayıt görünebilirdi |
+| Kullanıcı listesi ile yetki denetimi **aynı sorgudan** (`repositories/users.py`) | Kapsam koşulu iki yere kopyalansaydı yönetici görebildiği ama düzenleyemediği kayıtlarla karşılaşırdı |
+| Kategori tanımı DB'ye taşındı ama `policy_router` **saf kaldı** | Motor kararı `policy_override` ile veri olarak geçiriliyor; çekirdek hâlâ veritabanı tanımıyor |
+| Kategori eklerken **motor seçimi zorunlu** | Seçilmeyen kategori sessizce Weibull+EOQ'ya düşer ve kullanıcı bunu fark etmezdi |
+| Yerleşik kategoriler **pasifleştirilemez** | Sentetik veri üreteci ve yerleşik politika eşlemesi onlara dayanıyor |
+| Bağlı kaydı olan kategori/bölge **kapatılamaz** | Kalemler politikasız, kullanıcılar erişemedikleri bir kapsamda kalırdı |
+| Hesaplar **yalnızca yönetici** açar; kayıt formu yok | "Bu kişi gerçekten bu birimde mi?" sorusunun tek güvencesi zaten yöneticinin bilgisiydi |
+| Yerleşke yöneticisi **yönetici hesabı açamaz** | Aksi halde kendine ikinci bir yönetici hesabı açıp yetki sınırını genişletirdi |
 
 ---
 
@@ -236,7 +251,7 @@ staj/
     │   │   └── data_generator · io_utils · timeutil
     │   ├── db/               models(13 tablo) · base · seed
     │   └── repositories/     catalog · inventory · orders · events · audit · tickets
-    ├── backend/tests/        265 test
+    ├── backend/tests/        288 test
     ├── frontend/src/
     │   ├── App.tsx           Router + rol bazlı yönlendirme + sayfa kabuğu
     │   ├── store/            useAuthStore · useCatalogStore · useTicketStore · useKdsStore
@@ -274,15 +289,11 @@ SQLite'ta yabancı anahtar kısıtı varsayılan olarak **kapalıdır**; her ba�
 **v1** (kimlik doğrulama yok, geriye uyumluluk için korunuyor): `/api/health`,
 `/api/sample-data`, `/api/upload/{dataset}`, `/api/analyze`, `/api/analyze/export.csv`
 
-**Açık uç noktalar** (kayıt akışı için, JWT gerekmez): `GET /api/auth/sites`,
-`POST /api/auth/register`
-
 **v2** (JWT gerekir, ✱ = yalnızca yönetici):
 
 | Yol | İşlev |
 |---|---|
 | `POST /api/auth/token` · `GET /api/auth/me` | Giriş ve profil/kapsam |
-| `GET✱ /api/auth/users` · `POST✱ /api/auth/users/{id}/review` | Kayıt onayı |
 | `GET /api/sites` · `/api/categories` | Yerleşkeler, kategori politikaları |
 | `GET/POST✱/PATCH✱/DELETE✱ /api/catalog` | Kalem CRUD (silme = pasifleştirme) |
 | `GET /api/parameters` · `PUT✱ /api/parameters/{category}` | Kategori politikaları |
@@ -298,6 +309,9 @@ SQLite'ta yabancı anahtar kısıtı varsayılan olarak **kapalıdır**; her ba�
 | `POST✱ /api/tickets/{id}/resolve` | **İki yanıt yolu:** sipariş üret / gerekçeyle kapat |
 | `POST /api/tickets/{id}/close` | Kapat (talebi açan kişi de kapatabilir) |
 | `GET /api/notifications` | Navigasyon rozetlerinin sayaçları |
+| `GET/POST✱✱/PATCH✱✱ /api/sites` | Bölge ekle/listele/güncelle |
+| `POST✱✱ /api/categories` | Kategori ekle (motor seçimiyle) |
+| `GET✱/POST✱/PATCH✱/DELETE✱ /api/auth/users` | Hesap yönetimi (✱✱ = sistem yöneticisi) |
 
 **Kapsam çözümü.** `resolve_site_scope()` her istekte kullanıcının rolüne bakar:
 kapsamı sınırlıysa `site_id` daima kendi birimidir (istemci farklı bir değer
@@ -309,9 +323,14 @@ aksi halde yerleşke yöneticisi tüm kurumun stok değerini görürdü.
 
 ## 9. Frontend
 
-**11 sayfa:** Giriş · Kayıt · Taleplerim (saha portalı) · Genel Özet · Envanter ·
+**11 sayfa:** Giriş · Taleplerim (saha portalı) · Genel Özet · Envanter ·
 Talep Kuyruğu✱ · Sipariş Takip (Kanban) · Kök Neden · CSV Analizi ·
-Kullanıcı Onayları✱ · Stok Girişi✱ · Katalog & Parametre (sistem yöneticisi)
+Kullanıcılar✱ · Stok Girişi✱ · Ürünler & Parametreler✱✱ · Kategori & Bölge✱✱
+
+**Düzen:** AdminLTE deseninde solda sabit kenar çubuğu (bölümlere ayrılmış menü),
+üstte sayfa başlığı + yerleşke seçici taşıyan ince şerit. Palet kırmızı/beyaz
+ağırlıklı; marka kırmızısı koyu/bordo, uyarı kırmızısı parlak/turuncumsu — aynı
+yüzeyde ayırt edilebilsinler diye.
 
 **Dört store:** `useAuthStore` (jeton, rol), `useCatalogStore` (yerleşke filtresi,
 analiz, pano, Pareto), `useTicketStore` (talep listesi/detayı, kuyruk özeti),
@@ -416,7 +435,7 @@ npm run dev
 
 ## 13. Doğrulama Durumu
 
-- **265/265 test geçiyor.** Hesaplama motoru (parametre kurtarma, olasılık sınırları,
+- **288/288 test geçiyor.** Hesaplama motoru (parametre kurtarma, olasılık sınırları,
   monotonluk, hafızasızlık, EOQ minimumu, ABC eşikleri, Newsvendor kritik oranı,
   FEFO, MRP offset), kalıcılık (seed bütünlüğü, yabancı anahtar kısıtları,
   şifre/JWT), API sözleşmesi (durum geçişleri, stok girişi yan etkileri, Pareto
@@ -444,10 +463,11 @@ npm run dev
 - **Kimlik doğrulama PoC düzeyinde.** LDAP/SSO, çok faktörlü doğrulama, jeton iptali
   ve şifre politikası yok. Jeton `localStorage`'da tutuluyor; üretimde httpOnly
   çerez + CSRF koruması önerilir.
-- **Kayıt akışı PoC düzeyinde.** Kayıt formu açık (kimlik doğrulaması gerektirmez),
-  e-posta doğrulaması ve hız sınırlaması yok; kişinin gerçekten o birimde çalıştığı
-  yalnızca onaylayan yöneticinin bilgisine dayanır. Kurumsal dağıtımda kayıt kurum
-  dizininden gelmeli, form yalnızca yetki talebi için kullanılmalıdır.
+- **Hesap açma akışı PoC düzeyinde.** Şifreyi yönetici belirler ve kullanıcıya
+  kendisi iletir; ilk girişte şifre değiştirme zorunluluğu, karmaşıklık kuralı ve
+  süre aşımı yok. Şifre yönetici ekranında açık metin gösterilir (iletebilmesi
+  için). Kurumsal dağıtımda hesaplar kurum dizininden (LDAP/SSO) gelmeli, panel
+  yalnızca yetki ataması için kullanılmalıdır.
 - **Bildirim yalnızca uygulama içi.** Navigasyon rozetleri ve kuyruk sıralaması var;
   e-posta/SMS yok. Rozetler 60 sn yoklamayla tazelendiği için bir talebin rozette
   görünmesi en fazla bir dakika sürer; uygulamayı hiç açmayan kullanıcı haberdar
@@ -484,7 +504,7 @@ bileşenleri kapsam dışıdır.
 
 ## 16. Rapor Üretimi
 
-`docs/` altındaki ~22 sayfalık rapor **elle yazılmaz**; tüm sayılar ve 8 şekil çalışan
+`docs/` altındaki ~25 sayfalık rapor **elle yazılmaz**; tüm sayılar ve 8 şekil çalışan
 API'ye yapılan gerçek isteklerden üretilir:
 
 ```bash

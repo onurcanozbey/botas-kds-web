@@ -1,52 +1,126 @@
 /**
- * Kullanıcı Onayları
+ * Kullanıcı Yönetimi
  * ====================
  *
- * Bekleyen kayıtların karara bağlandığı ekran. Onay zinciri sunucuda
- * uygulanır; burada yalnızca görünür kılınır:
+ * Hesapların açıldığı, düzenlendiği ve askıya alındığı ekran. Kendi kaydını
+ * oluşturma akışı kaldırıldı: yönetici hesabı açar, rolü seçer ve şifreyi
+ * kullanıcıya kendisi iletir.
  *
- *   * Yerleşke yöneticisi → yalnızca kendi yerleşkesindeki KULLANICI
- *     kayıtlarını görür ve onaylar.
- *   * Sistem yöneticisi → hepsini görür; yerleşke yöneticisi kayıtlarını
- *     yalnızca o onaylayabilir.
+ * Yetki sınırı sunucuda uygulanır; burada yalnızca görünür kılınır:
  *
- * "Rolü değiştirerek onayla" seçeneği bilinçli: birisi yönetici olarak
- * kaydolmuş olabilir ama sistem yöneticisi onu saha kullanıcısı olarak
- * onaylamak isteyebilir. Reddetmek yerine doğru role indirmek, kişiyi
- * yeniden kayıt yapmaya zorlamaz.
+ *   * Yerleşke yöneticisi → yalnızca kendi biriminde, yalnızca saha
+ *     kullanıcısı açabilir.
+ *   * Sistem yöneticisi → her birimde, her rolde.
+ *
+ * Şifre alanı düzenleme formunda BOŞ başlar ve boş bırakıldığında mevcut
+ * şifre korunur. Kullanıcının şifresini görüntülemek mümkün değildir (yalnızca
+ * özeti saklanıyor); yönetici ancak yenisini atayabilir.
  */
 
-import { useCallback, useEffect, useState } from 'react'
-import { Check, RefreshCw, UserCheck, UserX, Users } from 'lucide-react'
-import { fetchManagedUsers, reviewUser, toErrorMessage } from '../api/client'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import {
+  KeyRound,
+  Pencil,
+  RefreshCw,
+  Search,
+  UserPlus,
+  UserX,
+  Users,
+} from 'lucide-react'
+import {
+  createUser,
+  fetchManagedUsers,
+  suspendUser,
+  toErrorMessage,
+  updateUser,
+} from '../api/client'
+import { SiteSelectField } from '../components/SiteSelectField'
 import { Card, EmptyState, ErrorBanner, Spinner } from '../components/ui'
 import { formatDateTime, ROLE_BADGE, USER_STATUS_BADGE } from '../lib/labels'
 import { useAuthStore } from '../store/useAuthStore'
-import { useNotificationStore } from '../store/useNotificationStore'
-import type { PendingUser, UserStatus } from '../types'
+import { useCatalogStore } from '../store/useCatalogStore'
+import type { ManagedUser, UserRole, UserStatus } from '../types'
+
+/** Asgari şifre uzunluğu — backend `schemas.py` ile aynı olmalı. */
+const MIN_PASSWORD_LENGTH = 8
+
+const ROLE_OPTIONS: Array<{ value: UserRole; label: string; hint: string }> = [
+  {
+    value: 'USER',
+    label: 'Saha Kullanıcısı',
+    hint: 'Talep açar ve kendi taleplerini izler. Bir birime bağlı olmalıdır.',
+  },
+  {
+    value: 'SITE_ADMIN',
+    label: 'Yerleşke Yöneticisi',
+    hint: 'Kendi biriminin taleplerini karşılar, sipariş yürütür, stok girer.',
+  },
+  {
+    value: 'VIEWER',
+    label: 'Görüntüleyici',
+    hint: 'Tüm analitik ekranları okur, hiçbir değişiklik yapamaz.',
+  },
+  {
+    value: 'SUPER_ADMIN',
+    label: 'Sistem Yöneticisi',
+    hint: 'Kurum geneli ayarlar dahil her şeye erişir.',
+  },
+]
+
+/** Bu roller bir birime bağlanmaz — backend'deki kuralın aynısı. */
+const SITE_OPTIONAL_ROLES: UserRole[] = ['SUPER_ADMIN', 'VIEWER']
 
 const STATUS_TABS: Array<{ value: UserStatus | null; label: string }> = [
-  { value: 'PENDING', label: 'Onay bekleyen' },
-  { value: 'ACTIVE', label: 'Etkin' },
-  { value: 'REJECTED', label: 'Reddedilen' },
   { value: null, label: 'Tümü' },
+  { value: 'ACTIVE', label: 'Etkin' },
+  { value: 'SUSPENDED', label: 'Askıda' },
 ]
+
+interface FormState {
+  username: string
+  full_name: string
+  email: string
+  title: string
+  phone: string
+  password: string
+  role: UserRole
+  site_id: number | null
+}
+
+const EMPTY_FORM: FormState = {
+  username: '',
+  full_name: '',
+  email: '',
+  title: '',
+  phone: '',
+  password: '',
+  role: 'USER',
+  site_id: null,
+}
 
 export function AdminUsersPage() {
   const currentUser = useAuthStore((state) => state.user)
-  const refreshNotifications = useNotificationStore((state) => state.refresh)
+  const sites = useCatalogStore((state) => state.sites)
 
-  const [users, setUsers] = useState<PendingUser[]>([])
-  const [statusTab, setStatusTab] = useState<UserStatus | null>('PENDING')
+  const [users, setUsers] = useState<ManagedUser[]>([])
+  const [statusTab, setStatusTab] = useState<UserStatus | null>(null)
+  const [search, setSearch] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
-
-  /** Karar formu açık olan kaydın kimliği. */
-  const [activeId, setActiveId] = useState<number | null>(null)
-  const [note, setNote] = useState('')
-  const [overrideRole, setOverrideRole] = useState<'USER' | 'SITE_ADMIN' | ''>('')
   const [pending, setPending] = useState(false)
+
+  const [form, setForm] = useState<FormState>(EMPTY_FORM)
+  const [editingId, setEditingId] = useState<number | null>(null)
+  const [formOpen, setFormOpen] = useState(false)
+
+  const isSuperAdmin = Boolean(currentUser?.is_super_admin)
+
+  // Yerleşke yöneticisi yalnızca saha kullanıcısı açabilir; başka bir rol
+  // sunucuda 403 döneceği için listede hiç gösterilmiyor.
+  const roleOptions = isSuperAdmin
+    ? ROLE_OPTIONS
+    : ROLE_OPTIONS.filter((r) => r.value === 'USER')
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -64,31 +138,99 @@ export function AdminUsersPage() {
     void load()
   }, [load])
 
+  // Yerleşke yöneticisi için birim seçimi sabit: kendi birimi. Sunucu zaten
+  // başkasını reddediyor, formda sormak boşuna bir adım olurdu.
+  useEffect(() => {
+    if (!isSuperAdmin && currentUser?.site_id != null) {
+      setForm((f) => (f.site_id === null ? { ...f, site_id: currentUser.site_id } : f))
+    }
+  }, [isSuperAdmin, currentUser?.site_id])
+
+  const visible = useMemo(() => {
+    const term = search.trim().toLocaleLowerCase('tr')
+    if (!term) return users
+    return users.filter((u) =>
+      [u.username, u.full_name, u.email ?? '', u.site_name ?? '']
+        .join(' ')
+        .toLocaleLowerCase('tr')
+        .includes(term),
+    )
+  }, [users, search])
+
+  const siteRequired = !SITE_OPTIONAL_ROLES.includes(form.role)
+  const canSubmit =
+    !pending &&
+    form.username.trim().length >= 3 &&
+    form.full_name.trim().length >= 3 &&
+    (!siteRequired || form.site_id !== null) &&
+    // Düzenlemede şifre boş bırakılabilir (mevcut korunur); yeni hesapta zorunlu.
+    (editingId !== null
+      ? form.password === '' || form.password.length >= MIN_PASSWORD_LENGTH
+      : form.password.length >= MIN_PASSWORD_LENGTH)
+
   const resetForm = () => {
-    setActiveId(null)
-    setNote('')
-    setOverrideRole('')
+    setForm({
+      ...EMPTY_FORM,
+      site_id: isSuperAdmin ? null : (currentUser?.site_id ?? null),
+    })
+    setEditingId(null)
+    setFormOpen(false)
   }
 
-  const decide = async (user: PendingUser, approve: boolean) => {
+  const startEdit = (user: ManagedUser) => {
+    setForm({
+      username: user.username,
+      full_name: user.full_name,
+      email: user.email ?? '',
+      title: user.title ?? '',
+      phone: user.phone ?? '',
+      password: '',
+      role: user.role,
+      site_id: user.site_id,
+    })
+    setEditingId(user.id)
+    setFormOpen(true)
+  }
+
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (!canSubmit) return
+
     setPending(true)
     setError(null)
     try {
-      await reviewUser(user.id, {
-        approve,
-        note: note.trim() || null,
-        override_role: overrideRole || null,
-      })
-      setNotice(
-        approve
-          ? `${user.full_name} onaylandı; artık giriş yapabilir.`
-          : `${user.full_name} kaydı reddedildi.`,
-      )
+      if (editingId !== null) {
+        await updateUser(editingId, {
+          full_name: form.full_name.trim(),
+          email: form.email.trim() || null,
+          title: form.title.trim() || null,
+          phone: form.phone.trim() || null,
+          role: form.role,
+          site_id: form.site_id ?? undefined,
+          ...(form.password ? { password: form.password } : {}),
+        })
+        setNotice(
+          form.password
+            ? `${form.full_name} güncellendi ve şifresi sıfırlandı.`
+            : `${form.full_name} güncellendi.`,
+        )
+      } else {
+        await createUser({
+          username: form.username.trim(),
+          full_name: form.full_name.trim(),
+          email: form.email.trim() || null,
+          title: form.title.trim() || null,
+          phone: form.phone.trim() || null,
+          password: form.password,
+          role: form.role,
+          site_id: form.site_id,
+        })
+        setNotice(
+          `${form.full_name} hesabı açıldı. Şifreyi kullanıcıya iletmeyi unutmayın.`,
+        )
+      }
       resetForm()
       await load()
-      // Navigasyondaki "onay bekleyen" rozeti de düşmeli; aksi halde
-      // kullanıcı az önce karara bağladığı kaydın hâlâ beklediğini sanır.
-      void refreshNotifications()
     } catch (err) {
       setError(toErrorMessage(err))
     } finally {
@@ -96,7 +238,33 @@ export function AdminUsersPage() {
     }
   }
 
-  const pendingCount = users.filter((u) => u.status === 'PENDING').length
+  const handleSuspend = async (user: ManagedUser) => {
+    setPending(true)
+    setError(null)
+    try {
+      await suspendUser(user.id)
+      setNotice(`${user.full_name} askıya alındı; artık giriş yapamaz.`)
+      await load()
+    } catch (err) {
+      setError(toErrorMessage(err))
+    } finally {
+      setPending(false)
+    }
+  }
+
+  const handleReactivate = async (user: ManagedUser) => {
+    setPending(true)
+    setError(null)
+    try {
+      await updateUser(user.id, { status: 'ACTIVE' })
+      setNotice(`${user.full_name} yeniden etkinleştirildi.`)
+      await load()
+    } catch (err) {
+      setError(toErrorMessage(err))
+    } finally {
+      setPending(false)
+    }
+  }
 
   return (
     <div className="space-y-5">
@@ -115,14 +283,203 @@ export function AdminUsersPage() {
           </button>
         </div>
       )}
-      {error && <ErrorBanner message={error} onRetry={() => void load()} />}
+      {error && <ErrorBanner message={error} />}
 
+      {/* ---- Hesap formu ---- */}
       <Card
-        title="Kullanıcı Onayları"
+        title={editingId !== null ? 'Hesabı düzenle' : 'Yeni kullanıcı hesabı'}
         subtitle={
-          currentUser?.is_super_admin
-            ? 'Tüm yerleşkelerin kayıtları. Yerleşke yöneticisi kayıtlarını yalnızca siz onaylayabilirsiniz.'
-            : `${currentUser?.site_name ?? 'Yerleşkeniz'} için bekleyen kullanıcı kayıtları.`
+          isSuperAdmin
+            ? 'Rolü siz belirlersiniz; şifreyi kullanıcıya iletmek size aittir.'
+            : `${currentUser?.site_name ?? 'Biriminiz'} için saha kullanıcısı hesabı açabilirsiniz.`
+        }
+        actions={
+          <button
+            type="button"
+            onClick={() => (formOpen ? resetForm() : setFormOpen(true))}
+            className="btn-secondary py-1.5 text-xs"
+          >
+            <UserPlus className="size-3.5" aria-hidden="true" />
+            {formOpen ? 'Vazgeç' : 'Hesap aç'}
+          </button>
+        }
+      >
+        {formOpen ? (
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label
+                  htmlFor="u-username"
+                  className="mb-1 block text-sm font-medium text-slate-700"
+                >
+                  Kullanıcı adı <span className="text-critical-500">*</span>
+                </label>
+                <input
+                  id="u-username"
+                  required
+                  minLength={3}
+                  // Kullanıcı adı kimliğin anahtarı; değiştirmek geçmiş
+                  // kayıtlardaki referansları anlamsızlaştırırdı.
+                  disabled={editingId !== null}
+                  value={form.username}
+                  onChange={(e) => setForm({ ...form, username: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 disabled:bg-slate-100 disabled:text-slate-500"
+                />
+                {editingId !== null && (
+                  <p className="mt-1 text-xs text-slate-500">
+                    Kullanıcı adı değiştirilemez.
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label
+                  htmlFor="u-fullname"
+                  className="mb-1 block text-sm font-medium text-slate-700"
+                >
+                  Ad soyad <span className="text-critical-500">*</span>
+                </label>
+                <input
+                  id="u-fullname"
+                  required
+                  minLength={3}
+                  value={form.full_name}
+                  onChange={(e) => setForm({ ...form, full_name: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="u-email"
+                  className="mb-1 block text-sm font-medium text-slate-700"
+                >
+                  E-posta
+                </label>
+                <input
+                  id="u-email"
+                  type="email"
+                  value={form.email}
+                  onChange={(e) => setForm({ ...form, email: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="u-title"
+                  className="mb-1 block text-sm font-medium text-slate-700"
+                >
+                  Görev / unvan
+                </label>
+                <input
+                  id="u-title"
+                  value={form.title}
+                  onChange={(e) => setForm({ ...form, title: e.target.value })}
+                  placeholder="Örn. Bakım Teknisyeni"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="u-role"
+                  className="mb-1 block text-sm font-medium text-slate-700"
+                >
+                  Rol <span className="text-critical-500">*</span>
+                </label>
+                <select
+                  id="u-role"
+                  value={form.role}
+                  onChange={(e) => setForm({ ...form, role: e.target.value as UserRole })}
+                  className="w-full cursor-pointer rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                >
+                  {roleOptions.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-1 text-xs text-slate-500">
+                  {ROLE_OPTIONS.find((r) => r.value === form.role)?.hint}
+                </p>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="u-site"
+                  className="mb-1 block text-sm font-medium text-slate-700"
+                >
+                  Birim{' '}
+                  {siteRequired && <span className="text-critical-500">*</span>}
+                </label>
+                <SiteSelectField
+                  id="u-site"
+                  sites={sites}
+                  value={form.site_id}
+                  onChange={(siteId) => setForm({ ...form, site_id: siteId })}
+                  disabled={!isSuperAdmin || !siteRequired}
+                  allOptionLabel={siteRequired ? undefined : 'Kurum geneli (birim yok)'}
+                />
+                {!siteRequired && (
+                  <p className="mt-1 text-xs text-slate-500">
+                    Bu rol kurum genelinde çalışır; birime bağlanmaz.
+                  </p>
+                )}
+              </div>
+
+              <div className="sm:col-span-2">
+                <label
+                  htmlFor="u-password"
+                  className="mb-1 block text-sm font-medium text-slate-700"
+                >
+                  {editingId !== null ? 'Yeni şifre' : 'Şifre'}{' '}
+                  {editingId === null && <span className="text-critical-500">*</span>}
+                </label>
+                <input
+                  id="u-password"
+                  type="text"
+                  autoComplete="new-password"
+                  minLength={editingId !== null ? 0 : MIN_PASSWORD_LENGTH}
+                  value={form.password}
+                  onChange={(e) => setForm({ ...form, password: e.target.value })}
+                  placeholder={
+                    editingId !== null
+                      ? 'Boş bırakırsanız mevcut şifre korunur'
+                      : `En az ${MIN_PASSWORD_LENGTH} karakter`
+                  }
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900"
+                />
+                <p className="mt-1 flex items-start gap-1.5 text-xs text-slate-500">
+                  <KeyRound className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
+                  {/* Şifre açık metin gösteriliyor: yöneticinin kullanıcıya
+                      iletmesi gerekiyor ve yazdığını göremezse yanlış iletme
+                      riski, omuz üstü okuma riskinden daha somut. */}
+                  Şifre burada açık gösterilir; kullanıcıya iletip ilk girişte
+                  değiştirmesini isteyin.
+                </p>
+              </div>
+            </div>
+
+            <button type="submit" disabled={!canSubmit} className="btn-primary">
+              {pending ? <Spinner /> : <UserPlus className="size-4" aria-hidden="true" />}
+              {editingId !== null ? 'Değişiklikleri kaydet' : 'Hesabı aç'}
+            </button>
+          </form>
+        ) : (
+          <p className="text-sm text-slate-500">
+            Yeni bir hesap açmak için “Hesap aç” düğmesini kullanın.
+          </p>
+        )}
+      </Card>
+
+      {/* ---- Kullanıcı listesi ---- */}
+      <Card
+        title="Kullanıcılar"
+        subtitle={
+          isSuperAdmin
+            ? 'Tüm birimlerin hesapları.'
+            : `${currentUser?.site_name ?? 'Biriminiz'} saha kullanıcıları.`
         }
         actions={
           <button
@@ -136,167 +493,140 @@ export function AdminUsersPage() {
           </button>
         }
       >
-        <div className="mb-4 flex flex-wrap gap-1">
-          {STATUS_TABS.map((tab) => (
-            <button
-              key={tab.label}
-              type="button"
-              onClick={() => {
-                setStatusTab(tab.value)
-                resetForm()
-              }}
-              className={`cursor-pointer rounded-full px-3 py-1 text-xs font-medium transition-colors ${
-                statusTab === tab.value
-                  ? 'bg-brand-600 text-white'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
-            >
-              {tab.label}
-              {tab.value === 'PENDING' && statusTab === 'PENDING' && pendingCount > 0 && (
-                <span className="ml-1.5 tabular">{pendingCount}</span>
-              )}
-            </button>
-          ))}
+        <div className="mb-4 flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap gap-1">
+            {STATUS_TABS.map((tab) => (
+              <button
+                key={tab.label}
+                type="button"
+                onClick={() => setStatusTab(tab.value)}
+                className={`cursor-pointer rounded-full px-3 py-1 text-xs font-medium transition-colors ${
+                  statusTab === tab.value
+                    ? 'bg-brand-600 text-white'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <label className="ml-auto flex items-center gap-2">
+            <Search className="size-3.5 text-slate-400" aria-hidden="true" />
+            <span className="sr-only">Kullanıcı ara</span>
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Ad, kullanıcı adı veya birim ara"
+              className="w-56 rounded-lg border border-slate-300 px-3 py-1.5 text-xs text-slate-900"
+            />
+          </label>
         </div>
 
         {loading ? (
           <div className="flex items-center justify-center gap-2 py-12 text-sm text-slate-500">
-            <Spinner /> Kayıtlar yükleniyor…
+            <Spinner /> Hesaplar yükleniyor…
           </div>
-        ) : users.length === 0 ? (
+        ) : visible.length === 0 ? (
           <EmptyState
             icon={<Users className="size-10" />}
-            title="Bu filtrede kayıt yok"
-            description={
-              statusTab === 'PENDING'
-                ? 'Onay bekleyen bir kayıt bulunmuyor.'
-                : undefined
-            }
+            title={search ? 'Aramaya uyan hesap yok' : 'Hesap bulunmuyor'}
           />
         ) : (
-          <ul className="divide-y divide-slate-100">
-            {users.map((user) => {
-              const isPending = user.status === 'PENDING'
-              const expanded = activeId === user.id
-
-              return (
-                <li key={user.id} className="py-3">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-medium text-slate-900">
-                          {user.full_name}
-                        </span>
-                        <span className="font-mono text-xs text-slate-400">
+          <div className="thin-scroll overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 text-left text-xs text-slate-500">
+                  <th className="px-3 py-2 font-medium">Kullanıcı</th>
+                  <th className="px-3 py-2 font-medium">Rol</th>
+                  <th className="px-3 py-2 font-medium">Birim</th>
+                  <th className="px-3 py-2 font-medium">Durum</th>
+                  <th className="px-3 py-2 font-medium">Son giriş</th>
+                  <th className="px-3 py-2 font-medium">İşlem</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {visible.map((user) => {
+                  const isSelf = user.id === currentUser?.id
+                  return (
+                    <tr key={user.id} className="hover:bg-slate-50">
+                      <td className="px-3 py-2">
+                        <p className="font-medium text-slate-900">{user.full_name}</p>
+                        <p className="font-mono text-xs text-slate-400">
                           {user.username}
-                        </span>
+                          {user.title && (
+                            <span className="ml-1.5 font-sans text-slate-500">
+                              · {user.title}
+                            </span>
+                          )}
+                        </p>
+                      </td>
+                      <td className="px-3 py-2">
                         <span
-                          className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                          className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium ${
                             ROLE_BADGE[user.role] ?? ''
                           }`}
                         >
                           {user.role_label}
                         </span>
+                      </td>
+                      <td className="px-3 py-2 text-xs text-slate-600">
+                        {user.site_name ?? '—'}
+                      </td>
+                      <td className="px-3 py-2">
                         <span
-                          className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                          className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium ${
                             USER_STATUS_BADGE[user.status] ?? ''
                           }`}
                         >
                           {user.status_label}
                         </span>
-                      </div>
-                      <p className="mt-1 text-xs text-slate-500">
-                        {user.site_name ?? 'Yerleşke atanmamış'}
-                        {user.title && ` · ${user.title}`}
-                        {user.email && ` · ${user.email}`}
-                        {user.phone && ` · ${user.phone}`}
-                      </p>
-                      <p className="mt-0.5 text-xs text-slate-400">
-                        Kayıt: {formatDateTime(user.created_at)}
-                        {user.reviewed_by &&
-                          ` · ${user.reviewed_by} tarafından ${formatDateTime(user.reviewed_at)}`}
-                      </p>
-                      {user.review_note && (
-                        <p className="mt-1 rounded bg-slate-50 px-2 py-1 text-xs text-slate-600">
-                          {user.review_note}
-                        </p>
-                      )}
-                    </div>
-
-                    {isPending && (
-                      <button
-                        type="button"
-                        onClick={() => (expanded ? resetForm() : setActiveId(user.id))}
-                        className="btn-secondary shrink-0 py-1.5 text-xs"
-                      >
-                        <Check className="size-3.5" aria-hidden="true" />
-                        {expanded ? 'Vazgeç' : 'Karara bağla'}
-                      </button>
-                    )}
-                  </div>
-
-                  {expanded && (
-                    <div className="mt-3 space-y-3 rounded-lg bg-slate-50 px-4 py-3">
-                      {currentUser?.is_super_admin && (
-                        <div>
-                          <label className="mb-1 block text-xs font-medium text-slate-700">
-                            Rolü değiştirerek onayla (isteğe bağlı)
-                          </label>
-                          <select
-                            value={overrideRole}
-                            onChange={(e) =>
-                              setOverrideRole(e.target.value as 'USER' | 'SITE_ADMIN' | '')
-                            }
-                            className="cursor-pointer rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"
+                      </td>
+                      <td className="px-3 py-2 text-xs text-slate-500">
+                        {formatDateTime(user.last_login_at)}
+                      </td>
+                      <td className="px-3 py-2">
+                        <div className="flex gap-1">
+                          <button
+                            type="button"
+                            onClick={() => startEdit(user)}
+                            className="btn-secondary px-2 py-1 text-xs"
+                            title="Düzenle veya şifre sıfırla"
                           >
-                            <option value="">Talep ettiği rolle onayla</option>
-                            <option value="USER">Saha Kullanıcısı olarak onayla</option>
-                            <option value="SITE_ADMIN">
-                              Yerleşke Yöneticisi olarak onayla
-                            </option>
-                          </select>
+                            <Pencil className="size-3" aria-hidden="true" />
+                          </button>
+                          {user.status === 'ACTIVE' ? (
+                            <button
+                              type="button"
+                              disabled={pending || isSelf}
+                              onClick={() => void handleSuspend(user)}
+                              title={
+                                isSelf
+                                  ? 'Kendi hesabınızı askıya alamazsınız'
+                                  : 'Hesabı askıya al'
+                              }
+                              className="btn-secondary px-2 py-1 text-xs"
+                            >
+                              <UserX className="size-3" aria-hidden="true" />
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={pending}
+                              onClick={() => void handleReactivate(user)}
+                              className="btn-secondary px-2 py-1 text-xs"
+                            >
+                              Etkinleştir
+                            </button>
+                          )}
                         </div>
-                      )}
-
-                      <div>
-                        <label className="mb-1 block text-xs font-medium text-slate-700">
-                          Karar notu
-                        </label>
-                        <textarea
-                          rows={2}
-                          value={note}
-                          onChange={(e) => setNote(e.target.value)}
-                          placeholder="Örn. Birim amiri teyit etti."
-                          className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                        />
-                      </div>
-
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          disabled={pending}
-                          onClick={() => void decide(user, true)}
-                          className="btn-primary py-1.5 text-xs"
-                        >
-                          {pending ? <Spinner /> : <UserCheck className="size-3.5" />}
-                          Onayla
-                        </button>
-                        <button
-                          type="button"
-                          disabled={pending}
-                          onClick={() => void decide(user, false)}
-                          className="btn-secondary py-1.5 text-xs"
-                        >
-                          <UserX className="size-3.5" aria-hidden="true" />
-                          Reddet
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </li>
-              )
-            })}
-          </ul>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
         )}
       </Card>
     </div>

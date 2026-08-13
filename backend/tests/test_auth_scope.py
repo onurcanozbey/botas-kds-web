@@ -270,230 +270,226 @@ def test_plain_user_cannot_perform_admin_actions(api, ceyhan_user):
 
 
 # ---------------------------------------------------------------------------
-# Kayıt akışı
+# Kullanıcı yönetimi (hesaplar yalnızca yönetici tarafından açılır)
 # ---------------------------------------------------------------------------
 
-def _register(client, username: str, site_id: int, role: str = "USER"):
+def _create_user(client, headers, username: str, site_id: int | None, role: str = "USER"):
+    """Yönetici olarak bir hesap açar."""
     return client.post(
-        "/api/auth/register",
+        "/api/auth/users",
+        headers=headers,
         json={
             "username": username,
             "full_name": "Test Kullanıcısı",
             "email": f"{username}@ornek.botas.gov.tr",
             "password": "sifre123",
             "site_id": site_id,
-            "requested_role": role,
+            "role": role,
         },
     )
 
 
-def test_registration_creates_pending_account(api, super_admin):
-    client, factory = api
-    site_id = _site_id(client, super_admin, "EGE")
-
-    response = _register(client, "yeni.kullanici", site_id)
-    assert response.status_code == 201
-
-    body = response.json()
-    assert body["status"] == "PENDING"
-    assert "onay" in body["message"].lower()
-
-    with factory() as session:
-        user = session.scalar(select(User).where(User.username == "yeni.kullanici"))
-        assert user.status == UserStatus.PENDING.value
-        assert user.site_id == site_id
-
-
-def test_pending_account_cannot_login(api, super_admin):
+def test_self_service_registration_is_gone(api):
+    """Açık kayıt uç noktası kaldırıldı; hesaplar yönetici tarafından açılır."""
     client, _ = api
-    site_id = _site_id(client, super_admin, "EGE")
-    _register(client, "bekleyen", site_id)
-
-    response = client.post(
-        "/api/auth/token", data={"username": "bekleyen", "password": "sifre123"}
-    )
-    assert response.status_code == 403
-    assert "onaylanmadı" in response.json()["detail"]
-
-
-def test_registration_rejects_duplicate_username(api, super_admin):
-    client, _ = api
-    site_id = _site_id(client, super_admin, "EGE")
-    response = _register(client, "admin", site_id)
-    assert response.status_code == 409
-
-
-def test_registration_rejects_unknown_site(api):
-    client, _ = api
-    response = _register(client, "hayalet", 9999)
-    assert response.status_code == 422
-
-
-def test_registration_rejects_super_admin_request(api, super_admin):
-    """Kimse kendini sistem yöneticisi olarak kaydedemez."""
-    client, _ = api
-    site_id = _site_id(client, super_admin, "EGE")
     response = client.post(
         "/api/auth/register",
         json={
-            "username": "sahte.admin", "full_name": "Sahte", "email": "s@x.tr",
-            "password": "sifre123", "site_id": site_id,
-            "requested_role": "SUPER_ADMIN",
+            "username": "davetsiz",
+            "full_name": "Davetsiz Misafir",
+            "email": "davetsiz@ornek.botas.gov.tr",
+            "password": "sifre123",
+            "site_id": 1,
         },
     )
+    assert response.status_code == 404
+
+
+def test_admin_created_account_can_log_in_immediately(api, super_admin):
+    """Onay bekleme adımı yok: hesabı zaten yetkili biri açtı."""
+    client, _ = api
+    site_id = _site_id(client, super_admin, "EGE")
+
+    created = _create_user(client, super_admin, "ege.yeni", site_id)
+    assert created.status_code == 201, created.text
+    assert created.json()["status"] == "ACTIVE"
+
+    token = client.post(
+        "/api/auth/token", data={"username": "ege.yeni", "password": "sifre123"}
+    )
+    assert token.status_code == 200
+    assert token.json()["user"]["site_name"]
+
+
+def test_created_user_records_who_opened_the_account(api, super_admin):
+    client, _ = api
+    site_id = _site_id(client, super_admin, "EGE")
+
+    body = _create_user(client, super_admin, "izlenebilir", site_id).json()
+    assert body["reviewed_by"] == "admin"
+    assert body["reviewed_at"] is not None
+
+
+def test_duplicate_username_is_rejected(api, super_admin):
+    client, _ = api
+    site_id = _site_id(client, super_admin, "EGE")
+
+    assert _create_user(client, super_admin, "tekrar", site_id).status_code == 201
+    assert _create_user(client, super_admin, "tekrar", site_id).status_code == 409
+
+
+def test_field_roles_require_a_site(api, super_admin):
+    """Saha kullanıcısı bir birime bağlı olmadan açılamaz.
+
+    Birimsiz bir saha kullanıcısı talep açamaz; sistem onu hiçbir kapsama
+    yerleştiremediği için sessizce işlevsiz bir hesap olurdu.
+    """
+    client, _ = api
+    response = _create_user(client, super_admin, "birimsiz", None)
     assert response.status_code == 422
 
 
-# ---------------------------------------------------------------------------
-# Onay akışı
-# ---------------------------------------------------------------------------
-
-def test_site_admin_approves_own_site_user(api, ceyhan_admin, super_admin):
+def test_super_admin_does_not_need_a_site(api, super_admin):
+    """Sistem yöneticisi ve görüntüleyici kurum genelinde çalışır."""
     client, _ = api
-    site_id = _site_id(client, super_admin, "PIBM")
-    _register(client, "ceyhan.yeni", site_id)
-
-    pending = client.get("/api/auth/users?status=PENDING", headers=ceyhan_admin).json()
-    target = next(u for u in pending if u["username"] == "ceyhan.yeni")
-
-    response = client.post(
-        f"/api/auth/users/{target['id']}/review",
-        headers=ceyhan_admin,
-        json={"approve": True},
-    )
-    assert response.status_code == 200
-    assert response.json()["status"] == "ACTIVE"
-
-    # Artık giriş yapabilmeli.
-    assert client.post(
-        "/api/auth/token", data={"username": "ceyhan.yeni", "password": "sifre123"}
-    ).status_code == 200
+    response = _create_user(client, super_admin, "ikinci.izleyici", None, role="VIEWER")
+    assert response.status_code == 201
+    assert response.json()["site_id"] is None
 
 
-def test_site_admin_cannot_approve_another_sites_user(api, lng_admin, super_admin):
+def test_site_admin_can_only_create_users_in_own_site(api, ceyhan_admin, super_admin):
     client, _ = api
-    site_id = _site_id(client, super_admin, "PIBM")
-    _register(client, "ceyhan.baskasi", site_id)
+    ege_id = _site_id(client, super_admin, "EGE")
+    ceyhan_id = _site_id(client, super_admin, "PIBM")
 
-    all_pending = client.get("/api/auth/users?status=PENDING", headers=super_admin).json()
-    target = next(u for u in all_pending if u["username"] == "ceyhan.baskasi")
+    assert _create_user(client, ceyhan_admin, "yabanci", ege_id).status_code == 403
+    assert _create_user(client, ceyhan_admin, "kendi", ceyhan_id).status_code == 201
 
-    response = client.post(
-        f"/api/auth/users/{target['id']}/review",
-        headers=lng_admin,
-        json={"approve": True},
+
+def test_site_admin_cannot_create_another_admin(api, ceyhan_admin, super_admin):
+    """Aksi halde yerleşke yöneticisi kendi yetki sınırını genişletebilirdi."""
+    client, _ = api
+    ceyhan_id = _site_id(client, super_admin, "PIBM")
+
+    response = _create_user(
+        client, ceyhan_admin, "sahte.yonetici", ceyhan_id, role="SITE_ADMIN"
     )
     assert response.status_code == 403
 
 
-def test_site_admin_cannot_approve_another_admin(api, ceyhan_admin, super_admin):
-    """Yerleşke yöneticisi kayıtlarını yalnızca sistem yöneticisi onaylar —
-    aksi halde bir yönetici kendi yerine başkasını atayabilirdi."""
+def test_plain_user_cannot_create_accounts(api, ceyhan_user, super_admin):
     client, _ = api
     site_id = _site_id(client, super_admin, "PIBM")
-    _register(client, "ceyhan.admin2", site_id, role="SITE_ADMIN")
-
-    all_pending = client.get("/api/auth/users?status=PENDING", headers=super_admin).json()
-    target = next(u for u in all_pending if u["username"] == "ceyhan.admin2")
-
-    response = client.post(
-        f"/api/auth/users/{target['id']}/review",
-        headers=ceyhan_admin,
-        json={"approve": True},
-    )
-    assert response.status_code == 403
-    assert "sistem yöneticisi" in response.json()["detail"].lower()
+    assert _create_user(client, ceyhan_user, "korsan", site_id).status_code == 403
 
 
-def test_super_admin_approves_site_admin(api, super_admin):
+def test_plain_user_cannot_list_accounts(api, ceyhan_user):
     client, _ = api
-    site_id = _site_id(client, super_admin, "TRAKYA")
-    pending = client.get("/api/auth/users?status=PENDING", headers=super_admin).json()
-    target = next(u for u in pending if u["username"] == "trakya.admin")
-
-    response = client.post(
-        f"/api/auth/users/{target['id']}/review",
-        headers=super_admin,
-        json={"approve": True},
-    )
-    assert response.status_code == 200
-    assert response.json()["status"] == "ACTIVE"
-    assert response.json()["reviewed_by"] == "admin"
+    assert client.get("/api/auth/users", headers=ceyhan_user).status_code == 403
 
 
-def test_rejected_user_cannot_login(api, super_admin):
-    client, _ = api
-    site_id = _site_id(client, super_admin, "EGE")
-    _register(client, "reddedilecek", site_id)
-
-    pending = client.get("/api/auth/users?status=PENDING", headers=super_admin).json()
-    target = next(u for u in pending if u["username"] == "reddedilecek")
-
-    client.post(
-        f"/api/auth/users/{target['id']}/review",
-        headers=super_admin,
-        json={"approve": False, "note": "Birim kaydı doğrulanamadı."},
-    )
-
-    response = client.post(
-        "/api/auth/token", data={"username": "reddedilecek", "password": "sifre123"}
-    )
-    assert response.status_code == 403
-    assert "reddedil" in response.json()["detail"].lower()
-
-
-def test_already_reviewed_user_cannot_be_reviewed_again(api, super_admin):
-    client, _ = api
-    pending = client.get("/api/auth/users?status=PENDING", headers=super_admin).json()
-    target = pending[0]
-
-    first = client.post(
-        f"/api/auth/users/{target['id']}/review", headers=super_admin, json={"approve": True}
-    )
-    assert first.status_code == 200
-
-    second = client.post(
-        f"/api/auth/users/{target['id']}/review", headers=super_admin, json={"approve": False}
-    )
-    assert second.status_code == 409
-
-
-def test_approval_can_downgrade_requested_role(api, super_admin):
-    """Yönetici talebiyle kaydolan biri, kullanıcı olarak onaylanabilmeli."""
-    client, _ = api
-    site_id = _site_id(client, super_admin, "EGE")
-    _register(client, "iddiali", site_id, role="SITE_ADMIN")
-
-    pending = client.get("/api/auth/users?status=PENDING", headers=super_admin).json()
-    target = next(u for u in pending if u["username"] == "iddiali")
-
-    response = client.post(
-        f"/api/auth/users/{target['id']}/review",
-        headers=super_admin,
-        json={"approve": True, "override_role": "USER"},
-    )
-    assert response.status_code == 200
-    assert response.json()["role"] == "USER"
-
-
-def test_site_admin_only_lists_own_site_pending_users(api, ceyhan_admin, super_admin):
+def test_site_admin_only_lists_own_site_users(api, ceyhan_admin, super_admin):
     client, _ = api
     ceyhan_id = _site_id(client, super_admin, "PIBM")
     ege_id = _site_id(client, super_admin, "EGE")
 
-    _register(client, "ceyhanli", ceyhan_id)
-    _register(client, "egeli", ege_id)
+    _create_user(client, super_admin, "ceyhanli", ceyhan_id)
+    _create_user(client, super_admin, "egeli", ege_id)
 
-    listed = client.get("/api/auth/users", headers=ceyhan_admin).json()
-    usernames = {u["username"] for u in listed}
-
+    usernames = {u["username"] for u in client.get("/api/auth/users", headers=ceyhan_admin).json()}
     assert "ceyhanli" in usernames
     assert "egeli" not in usernames
+    # Yerleşke yöneticisi kendini de görmez; kendi hesabını yönetemez.
+    assert "ceyhan.admin" not in usernames
 
 
-def test_plain_user_cannot_list_registrations(api, ceyhan_user):
+def test_admin_can_reset_a_password(api, super_admin):
     client, _ = api
-    assert client.get("/api/auth/users", headers=ceyhan_user).status_code == 403
+    site_id = _site_id(client, super_admin, "EGE")
+    created = _create_user(client, super_admin, "unutkan", site_id).json()
+
+    response = client.patch(
+        f"/api/auth/users/{created['id']}",
+        headers=super_admin,
+        json={"password": "yenisifre123"},
+    )
+    assert response.status_code == 200
+
+    assert (
+        client.post(
+            "/api/auth/token", data={"username": "unutkan", "password": "sifre123"}
+        ).status_code
+        == 401
+    )
+    assert (
+        client.post(
+            "/api/auth/token", data={"username": "unutkan", "password": "yenisifre123"}
+        ).status_code
+        == 200
+    )
+
+
+def test_password_is_never_written_to_the_audit_log(api, super_admin):
+    """Denetim kaydı şifreyi değil, yalnızca sıfırlandığı bilgisini tutar."""
+    client, _ = api
+    site_id = _site_id(client, super_admin, "EGE")
+    created = _create_user(client, super_admin, "gizli", site_id).json()
+
+    client.patch(
+        f"/api/auth/users/{created['id']}",
+        headers=super_admin,
+        json={"password": "cokgizli123"},
+    )
+
+    entries = client.get("/api/audit", headers=super_admin).json()
+    blob = "".join((e.get("detail") or "") for e in entries)
+    assert "cokgizli123" not in blob
+
+
+def test_suspended_user_cannot_log_in(api, super_admin):
+    client, _ = api
+    site_id = _site_id(client, super_admin, "EGE")
+    created = _create_user(client, super_admin, "askidaki", site_id).json()
+
+    assert client.delete(
+        f"/api/auth/users/{created['id']}", headers=super_admin
+    ).status_code == 200
+
+    response = client.post(
+        "/api/auth/token", data={"username": "askidaki", "password": "sifre123"}
+    )
+    assert response.status_code == 403
+
+
+def test_admin_cannot_suspend_themselves(api, super_admin):
+    """Son yöneticinin kendini kilitlemesi sistemi yönetilemez hale getirirdi."""
+    client, _ = api
+    me = client.get("/api/auth/me", headers=super_admin).json()
+
+    assert client.delete(f"/api/auth/users/{me['id']}", headers=super_admin).status_code == 409
+
+
+def test_admin_cannot_downgrade_own_role(api, super_admin):
+    client, _ = api
+    me = client.get("/api/auth/me", headers=super_admin).json()
+
+    response = client.patch(
+        f"/api/auth/users/{me['id']}", headers=super_admin, json={"role": "USER"}
+    )
+    assert response.status_code == 409
+
+
+def test_site_admin_cannot_move_a_user_to_another_site(api, ceyhan_admin, super_admin):
+    client, _ = api
+    ceyhan_id = _site_id(client, super_admin, "PIBM")
+    ege_id = _site_id(client, super_admin, "EGE")
+
+    created = _create_user(client, ceyhan_admin, "tasinacak", ceyhan_id).json()
+    response = client.patch(
+        f"/api/auth/users/{created['id']}", headers=ceyhan_admin, json={"site_id": ege_id}
+    )
+    assert response.status_code == 403
+
 
 
 # ---------------------------------------------------------------------------
@@ -540,28 +536,25 @@ def test_plain_user_overview_is_own_site_only(api, ceyhan_user):
 
 
 # ---------------------------------------------------------------------------
-# Kayıt formunun açık yerleşke listesi
+# Yerleşke listesinin kapatılması
 # ---------------------------------------------------------------------------
 
-def test_registration_site_list_is_public(api):
-    """Kayıt formu, oturum açmadan yerleşke seçebilmeli."""
+def test_site_list_is_no_longer_public(api):
+    """Kayıt formu kaldırıldı; birim listesi de artık oturum gerektiriyor.
+
+    Açık uç nokta yalnızca kayıt formunun yerleşke seçicisi için vardı.
+    Kayıt kalkınca gerekçesi de kalktı; açık bırakmak kurumun birim
+    yapısını gereksiz yere dışarı sunmak olurdu.
+    """
     client, _ = api
-    response = client.get("/api/auth/sites")
-
-    assert response.status_code == 200
-    sites = response.json()
-    assert len(sites) == 18
-    assert {"id", "code", "name", "depth", "site_type_label"} <= set(sites[0])
+    assert client.get("/api/auth/sites").status_code == 404
 
 
-def test_public_site_list_matches_authenticated_one(api, super_admin):
-    """İki uç nokta aynı yapıyı üretmeli — ortak dönüşüm kullanılıyor."""
+def test_site_list_requires_authentication(api, super_admin):
     client, _ = api
 
-    public = client.get("/api/auth/sites").json()
-    private = client.get("/api/sites", headers=super_admin).json()
-
-    assert public == private
+    assert client.get("/api/sites").status_code == 401
+    assert len(client.get("/api/sites", headers=super_admin).json()) == 18
 
 
 # ---------------------------------------------------------------------------
@@ -571,15 +564,12 @@ def test_public_site_list_matches_authenticated_one(api, super_admin):
 def test_notification_counts_match_the_pages_they_link_to(api, super_admin):
     """Rozetteki sayı, tıklanınca açılan sayfadaki satır sayısıyla aynı olmalı.
 
-    Bu testin asıl amacı ayrışmayı yakalamak: rozet "3 bekleyen kayıt"
-    derken sayfada 2 kayıt görünürse kullanıcı hangisine güveneceğini
-    bilemez ve tıkladığı rozet onu yanlış yere götürür.
+    Bu testin asıl amacı ayrışmayı yakalamak: rozet "3 bekliyor" derken
+    sayfada 2 satır görünürse kullanıcı hangisine güveneceğini bilemez ve
+    tıkladığı rozet onu yanlış yere götürür.
     """
     client, _ = api
     counts = client.get("/api/notifications", headers=super_admin).json()
-
-    pending = client.get("/api/auth/users?status=PENDING", headers=super_admin).json()
-    assert counts["pending_users"] == len(pending)
 
     unanswered = [
         t
@@ -596,9 +586,20 @@ def test_notification_total_is_the_sum_of_its_parts(api, super_admin):
     client, _ = api
     c = client.get("/api/notifications", headers=super_admin).json()
 
-    assert c["total"] == (
-        c["unanswered_tickets"] + c["orders_awaiting_action"] + c["pending_users"]
-    )
+    assert c["total"] == c["unanswered_tickets"] + c["orders_awaiting_action"]
+
+
+def test_user_management_has_no_pending_queue(api, super_admin):
+    """Hesaplar yönetici tarafından açıldığı için bekleyen kayıt kuyruğu yok.
+
+    Her zaman sıfır dönen bir sayaç tutmak yanıltıcı olurdu; alan tamamen
+    kaldırıldı.
+    """
+    client, _ = api
+    counts = client.get("/api/notifications", headers=super_admin).json()
+
+    assert "pending_users" not in counts
+    assert client.get("/api/auth/users?status=PENDING", headers=super_admin).json() == []
 
 
 def test_notification_counts_are_site_scoped(api, ceyhan_admin, super_admin):
@@ -610,28 +611,11 @@ def test_notification_counts_are_site_scoped(api, ceyhan_admin, super_admin):
 
     assert scoped["unanswered_tickets"] <= everything["unanswered_tickets"]
     assert scoped["orders_awaiting_action"] <= everything["orders_awaiting_action"]
-    assert scoped["pending_users"] <= everything["pending_users"]
 
     # Kapsam gerçekten daraltıyor mu? Başka bir yerleşkede (LNG) yanıtsız
     # talep var; Ceyhan yöneticisi bunu saymamalı.
     scoped_tickets = client.get("/api/tickets", headers=ceyhan_admin).json()
     assert all(t["site_code"] == "PIBM" for t in scoped_tickets)
-
-
-def test_site_admin_does_not_count_other_sites_pending_users(api, ceyhan_admin, super_admin):
-    client, _ = api
-    ege_id = _site_id(client, super_admin, "EGE")
-    ceyhan_id = _site_id(client, super_admin, "PIBM")
-
-    before = client.get("/api/notifications", headers=ceyhan_admin).json()["pending_users"]
-
-    _register(client, "egeli.yeni", ege_id)
-    after_other = client.get("/api/notifications", headers=ceyhan_admin).json()["pending_users"]
-    assert after_other == before, "başka yerleşkenin kaydı rozete yansımamalı"
-
-    _register(client, "ceyhanli.yeni", ceyhan_id)
-    after_own = client.get("/api/notifications", headers=ceyhan_admin).json()["pending_users"]
-    assert after_own == before + 1
 
 
 def test_plain_user_has_no_pending_work_counters(api, ceyhan_user):
@@ -641,22 +625,6 @@ def test_plain_user_has_no_pending_work_counters(api, ceyhan_user):
 
     assert response.status_code == 200
     assert response.json()["total"] == 0
-
-
-def test_approving_a_user_drops_the_badge_count(api, super_admin):
-    client, _ = api
-    before = client.get("/api/notifications", headers=super_admin).json()["pending_users"]
-
-    pending = client.get("/api/auth/users?status=PENDING", headers=super_admin).json()
-    target = pending[0]
-    client.post(
-        f"/api/auth/users/{target['id']}/review",
-        headers=super_admin,
-        json={"approve": True},
-    )
-
-    after = client.get("/api/notifications", headers=super_admin).json()["pending_users"]
-    assert after == before - 1
 
 
 def test_placed_orders_are_not_counted_as_awaiting_action(api, super_admin):

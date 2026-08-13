@@ -346,14 +346,30 @@ def test_site_scoped_users_have_a_site(seeded_session):
     assert all(u.site_id is not None for u in scoped)
 
 
-def test_pending_users_cannot_login(seeded_session):
+def test_suspended_users_cannot_login(seeded_session):
+    """Askıya alınmış hesap giriş yapamamalı.
+
+    Eskiden burada onay bekleyen (PENDING) hesaplar denetleniyordu; kendi
+    kaydını oluşturma akışı kaldırıldığından artık bekleyen kayıt üretilmiyor.
+    Durum yönetiminin denenebilmesi için seed bir askıdaki hesap bırakıyor.
+    """
+    from app.core.enums import UserStatus
+
+    suspended = seeded_session.scalars(
+        select(User).where(User.status == UserStatus.SUSPENDED.value)
+    ).all()
+    assert suspended, "durum yönetimini göstermek için askıdaki hesap bulunmalı"
+    assert all(not u.can_login for u in suspended)
+
+
+def test_seed_creates_no_pending_accounts(seeded_session):
+    """Hesaplar yönetici tarafından açıldığı için onay bekleyen kayıt yok."""
     from app.core.enums import UserStatus
 
     pending = seeded_session.scalars(
         select(User).where(User.status == UserStatus.PENDING.value)
     ).all()
-    assert pending, "onay akışını göstermek için bekleyen kayıt bulunmalı"
-    assert all(not u.can_login for u in pending)
+    assert pending == []
 
 
 def test_active_users_can_login(seeded_session):

@@ -31,7 +31,6 @@ export const POLL_INTERVAL_MS = 60_000
 const EMPTY: NotificationCounts = {
   unanswered_tickets: 0,
   orders_awaiting_action: 0,
-  pending_users: 0,
   total: 0,
 }
 

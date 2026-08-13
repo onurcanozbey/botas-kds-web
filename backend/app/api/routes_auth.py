@@ -1,18 +1,22 @@
 """
-Kimlik Doğrulama, Kayıt ve Onay Uç Noktaları
-==============================================
+Kimlik Doğrulama ve Kullanıcı Yönetimi Uç Noktaları
+=====================================================
 
 OAuth2 "password flow": kullanıcı adı + şifre karşılığında imzalı bir JWT
 verilir; sonraki isteklerde `Authorization: Bearer <token>` başlığıyla
 gönderilir.
 
-**Kayıt akışı.** Kullanıcı kendi hesabını oluşturur ama doğrudan erişim
-ALMAZ; kaydı `PENDING` durumunda bekler:
+**Hesaplar yalnızca yönetici tarafından açılır.** Kendi kaydını oluşturma
+(self-service register) akışı kaldırıldı. Gerekçe: açık bir kayıt formunda
+"bu kişi gerçekten bu birimde çalışıyor mu?" sorusunun tek güvencesi
+onaylayan yöneticinin bilgisiydi; hesabı doğrudan o yöneticiye açtırmak
+aynı güvenceyi bir adım eksiltmeden sağlar ve onay-bekleme durumunu
+tamamen ortadan kaldırır. Şifre kullanıcıya yönetici tarafından iletilir.
 
-* **Kullanıcı (USER)** kayıtlarını, kendi yerleşkesinin yöneticisi onaylar.
-* **Yerleşke yöneticisi (SITE_ADMIN)** kayıtlarını yalnızca sistem
-  yöneticisi onaylar — aksi halde herkes kendini yönetici ilan edip sipariş
-  yürütebilirdi.
+Yetki sınırı: yerleşke yöneticisi yalnızca kendi biriminde ve yalnızca saha
+kullanıcısı açabilir; yönetici hesaplarını yalnızca sistem yöneticisi
+açar. Aksi halde bir yerleşke yöneticisi kendine ikinci bir yönetici hesabı
+açıp yetki sınırını kendi eliyle genişletirdi.
 
 Kapsam notu: kurumsal dizin (LDAP/SSO), çok faktörlü doğrulama ve jeton
 iptali kapsam dışıdır.
@@ -37,17 +41,14 @@ from ..core.timeutil import utcnow
 from ..db.models import Site, User
 from ..repositories import audit, users as users_repo
 from ..schemas import (
-    PendingUserOut,
-    RegisterRequest,
-    RegisterResponse,
-    SiteOut,
     TokenResponse,
+    UserCreateRequest,
+    UserOut,
     UserProfile,
-    UserReviewRequest,
+    UserUpdateRequest,
 )
 from ..security import create_access_token, hash_password, verify_password
 from .deps import AdminUser, CurrentUser, DbSession
-from .site_view import build_site_list
 
 router = APIRouter(prefix="/api/auth", tags=["kimlik"])
 
@@ -72,8 +73,8 @@ def to_profile(user: User) -> UserProfile:
     )
 
 
-def _to_pending_out(user: User) -> PendingUserOut:
-    return PendingUserOut(
+def _to_user_out(user: User) -> UserOut:
+    return UserOut(
         id=user.id,
         username=user.username,
         full_name=user.full_name,
@@ -87,6 +88,7 @@ def _to_pending_out(user: User) -> PendingUserOut:
         site_id=user.site_id,
         site_name=user.site.name if user.site else None,
         created_at=user.created_at,
+        last_login_at=user.last_login_at,
         reviewed_by=user.reviewed_by,
         reviewed_at=user.reviewed_at,
         review_note=user.review_note,
@@ -114,25 +116,14 @@ async def login(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    # Onay durumu, şifre doğrulandıktan SONRA denetlenir; aksi halde
-    # "bu kullanıcı var ama onaysız" bilgisi şifresiz sızardı.
-    if user.status == UserStatus.PENDING.value:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail=(
-                "Kaydınız henüz onaylanmadı. Yerleşke yöneticinizin onayından "
-                "sonra giriş yapabilirsiniz."
-            ),
-        )
-    if user.status == UserStatus.REJECTED.value:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Kayıt talebiniz reddedilmiştir.",
-        )
+    # Hesap durumu, şifre doğrulandıktan SONRA denetlenir; aksi halde
+    # "bu kullanıcı var ama devre dışı" bilgisi şifresiz sızardı.
     if not user.can_login:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Bu hesap askıya alınmış.",
+            detail=(
+                "Bu hesap etkin değil. Yöneticinizle iletişime geçin."
+            ),
         )
 
     user.last_login_at = utcnow()
@@ -149,41 +140,94 @@ async def read_current_user(user: CurrentUser) -> UserProfile:
 
 
 # ---------------------------------------------------------------------------
-# Kayıt
+# Kullanıcı yönetimi
 # ---------------------------------------------------------------------------
 
-@router.get("/sites", response_model=list[SiteOut])
-async def list_sites_for_registration(session: DbSession) -> list[SiteOut]:
-    """Kayıt formunun yerleşke seçicisi için açık liste.
+def _assert_can_manage(admin: User, target_role: str, target_site_id: int | None) -> None:
+    """Bu yöneticinin verilen rol/yerleşke birleşimini yönetip yönetemediği.
 
-    Kimlik doğrulaması gerektirmez — kayıt olmadan önce kullanıcı kendi
-    yerleşkesini seçebilmeli. Sızan tek bilgi kurumun zaten kamuya açık
-    olan birim listesidir; envanter, kullanıcı veya talep verisi içermez.
+    Yerleşke yöneticisi yalnızca KENDİ yerleşkesinde ve yalnızca saha
+    kullanıcısı açabilir. Bu kural olmasaydı bir yerleşke yöneticisi kendine
+    ikinci bir yönetici hesabı açıp yetki sınırını kendi eliyle genişletirdi.
     """
-    return build_site_list(session)
+    if admin.role == UserRole.SUPER_ADMIN.value:
+        return
+
+    if target_role != UserRole.USER.value:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Yalnızca sistem yöneticisi yönetici hesabı açabilir.",
+        )
+    if target_site_id != admin.site_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Yalnızca kendi yerleşkeniz için hesap açabilirsiniz.",
+        )
 
 
-@router.post("/register", response_model=RegisterResponse, status_code=status.HTTP_201_CREATED)
-async def register(payload: RegisterRequest, session: DbSession) -> RegisterResponse:
-    """Yeni kayıt oluşturur. Hesap ONAY BEKLER, doğrudan erişim vermez.
+#: Yerleşke ataması zorunlu OLMAYAN roller. Sistem yöneticisi ve
+#: görüntüleyici kurum genelinde çalışır; bir birime bağlanmaları anlamsız.
+_SITE_OPTIONAL_ROLES = {UserRole.SUPER_ADMIN.value, UserRole.VIEWER.value}
 
-    Kimlik doğrulama gerektirmez — bu, sisteme giriş noktasıdır.
+
+@router.get("/users", response_model=list[UserOut])
+async def list_users(
+    session: DbSession,
+    admin: AdminUser,
+    user_status: str | None = Query(None, alias="status", description="Duruma göre filtrele"),
+) -> list[UserOut]:
+    """Yönetilebilir kullanıcı hesapları.
+
+    Yerleşke yöneticisi yalnızca KENDİ yerleşkesinin saha kullanıcılarını
+    görür; sistem yöneticisi hepsini görür.
     """
-    site = session.get(Site, payload.site_id)
-    if site is None or not site.is_active:
+    # Kapsam koşulu repository'de: navigasyondaki bildirim rozeti de aynı
+    # sorgudan sayıyor, böylece rozetteki sayı ile listedeki satır sayısı
+    # ayrışamaz.
+    query = users_repo.manageable_query(admin).order_by(User.created_at.desc())
+
+    if user_status:
+        query = query.where(User.status == user_status)
+
+    return [_to_user_out(u) for u in session.scalars(query).all()]
+
+
+@router.post("/users", response_model=UserOut, status_code=status.HTTP_201_CREATED)
+async def create_user(
+    payload: UserCreateRequest, session: DbSession, admin: AdminUser
+) -> UserOut:
+    """Yönetici bir kullanıcı hesabı açar ve şifresini belirler.
+
+    Hesap doğrudan ETKİN açılır: kaydı zaten yetkili biri oluşturduğu için
+    ayrıca bir onay adımı, hiçbir soruyu yanıtlamayan bir ara durum olurdu.
+    Şifreyi kullanıcıya iletmek yöneticinin sorumluluğundadır.
+    """
+    role = payload.role
+    site_id = payload.site_id
+
+    if role not in _SITE_OPTIONAL_ROLES and site_id is None:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Geçerli bir yerleşke seçmelisiniz.",
+            detail=(
+                "Saha kullanıcısı ve yerleşke yöneticisi için bir birim "
+                "seçilmelidir."
+            ),
         )
 
-    existing = session.scalar(
-        select(User).where(
-            or_(User.username == payload.username, User.email == payload.email)
-        )
-    )
-    if existing is not None:
-        # Hangi alanın çakıştığını söylemiyoruz: kayıtlı kullanıcı adı veya
-        # e-posta keşfine izin vermemek için.
+    _assert_can_manage(admin, role, site_id)
+
+    if site_id is not None:
+        site = session.get(Site, site_id)
+        if site is None or not site.is_active:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Geçerli bir birim seçilmelidir.",
+            )
+
+    conflict_filters = [User.username == payload.username]
+    if payload.email:
+        conflict_filters.append(User.email == payload.email)
+    if session.scalar(select(User).where(or_(*conflict_filters))) is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Bu kullanıcı adı veya e-posta adresi zaten kayıtlı.",
@@ -196,130 +240,136 @@ async def register(payload: RegisterRequest, session: DbSession) -> RegisterResp
         title=payload.title,
         phone=payload.phone,
         password_hash=hash_password(payload.password),
-        role=payload.requested_role,
-        site_id=site.id,
-        status=UserStatus.PENDING.value,
+        role=role,
+        site_id=site_id,
+        status=UserStatus.ACTIVE.value,
+        reviewed_by=admin.username,
+        reviewed_at=utcnow(),
     )
     session.add(user)
     session.flush()
 
     audit.record(
         session,
-        username=payload.username,
-        action="user.register",
+        username=admin.username,
+        action="user.create",
         entity_type="user",
         entity_id=user.id,
-        detail={"yerleske": site.name, "talep_edilen_rol": payload.requested_role},
+        detail={"kullanici": user.username, "rol": role, "yerleske_id": site_id},
     )
     session.commit()
-
-    approver = (
-        "sistem yöneticisi"
-        if payload.requested_role == UserRole.SITE_ADMIN.value
-        else "yerleşke yöneticiniz"
-    )
-    return RegisterResponse(
-        username=user.username,
-        full_name=user.full_name,
-        site_name=site.name,
-        requested_role=payload.requested_role,
-        status=UserStatus.PENDING.value,
-        message=(
-            f"Kaydınız alındı. {site.name} için {approver} onayladıktan sonra "
-            "giriş yapabilirsiniz."
-        ),
-    )
+    session.refresh(user)
+    return _to_user_out(user)
 
 
-# ---------------------------------------------------------------------------
-# Onay yönetimi
-# ---------------------------------------------------------------------------
-
-@router.get("/users", response_model=list[PendingUserOut])
-async def list_users(
-    session: DbSession,
-    admin: AdminUser,
-    user_status: str | None = Query(None, alias="status", description="Duruma göre filtrele"),
-) -> list[PendingUserOut]:
-    """Yönetilebilir kullanıcı kayıtları.
-
-    Yerleşke yöneticisi yalnızca KENDİ yerleşkesinin kullanıcılarını görür;
-    sistem yöneticisi hepsini görür.
-    """
-    # Kapsam koşulu repository'de: navigasyondaki bildirim rozeti de aynı
-    # sorgudan sayıyor, böylece rozetteki sayı ile listedeki satır sayısı
-    # ayrışamaz.
-    query = users_repo.manageable_query(admin).order_by(User.created_at.desc())
-
-    if user_status:
-        query = query.where(User.status == user_status)
-
-    return [_to_pending_out(u) for u in session.scalars(query).all()]
-
-
-@router.post("/users/{user_id}/review", response_model=PendingUserOut)
-async def review_user(
+@router.patch("/users/{user_id}", response_model=UserOut)
+async def update_user(
     user_id: int,
-    payload: UserReviewRequest,
+    payload: UserUpdateRequest,
     session: DbSession,
     admin: AdminUser,
-) -> PendingUserOut:
-    """Bekleyen bir kaydı onaylar veya reddeder.
+) -> UserOut:
+    """Hesabı günceller: bilgiler, rol, birim, durum veya şifre sıfırlama."""
+    target = session.get(User, user_id)
+    if target is None:
+        raise HTTPException(status_code=404, detail="Kullanıcı bulunamadı.")
 
-    Yetki kuralı: yerleşke yöneticisi yalnızca kendi yerleşkesindeki
-    KULLANICI kayıtlarını; yerleşke yöneticisi kayıtlarını yalnızca sistem
-    yöneticisi karara bağlar.
+    # Hem mevcut hem hedeflenen rol/birim için yetki denetlenir; aksi halde
+    # bir yerleşke yöneticisi başka birimdeki hesabı kendi birimine çekebilirdi.
+    _assert_can_manage(admin, target.role, target.site_id)
+    new_role = payload.role or target.role
+    new_site = payload.site_id if payload.site_id is not None else target.site_id
+    _assert_can_manage(admin, new_role, new_site)
+
+    if new_role not in _SITE_OPTIONAL_ROLES and new_site is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Bu rol için bir birim seçilmelidir.",
+        )
+
+    # Yönetici kendi rolünü düşüremez ya da hesabını kapatamaz: son
+    # yöneticinin kendini kilitlemesi sistemi yönetilemez hale getirirdi.
+    if target.id == admin.id and payload.role and payload.role != target.role:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Kendi rolünüzü değiştiremezsiniz.",
+        )
+    if (
+        target.id == admin.id
+        and payload.status
+        and payload.status != UserStatus.ACTIVE.value
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Kendi hesabınızı devre dışı bırakamazsınız.",
+        )
+
+    changes: dict[str, object] = {}
+    for field in ("full_name", "email", "title", "phone", "status"):
+        value = getattr(payload, field)
+        if value is not None and value != getattr(target, field):
+            changes[field] = value
+            setattr(target, field, value)
+
+    if payload.role and payload.role != target.role:
+        changes["role"] = payload.role
+        target.role = payload.role
+    if payload.site_id is not None and payload.site_id != target.site_id:
+        changes["site_id"] = payload.site_id
+        target.site_id = payload.site_id
+    if payload.password:
+        # Şifrenin kendisi ASLA denetim kaydına yazılmaz; yalnızca
+        # sıfırlandığı bilgisi tutulur.
+        target.password_hash = hash_password(payload.password)
+        changes["password"] = "sıfırlandı"
+
+    target.reviewed_by = admin.username
+    target.reviewed_at = utcnow()
+
+    audit.record(
+        session,
+        username=admin.username,
+        action="user.update",
+        entity_type="user",
+        entity_id=target.id,
+        detail={"kullanici": target.username, "degisiklikler": changes},
+    )
+    session.commit()
+    session.refresh(target)
+    return _to_user_out(target)
+
+
+@router.delete("/users/{user_id}", response_model=UserOut)
+async def deactivate_user(user_id: int, session: DbSession, admin: AdminUser) -> UserOut:
+    """Hesabı askıya alır.
+
+    Fiziksel silme YAPILMAZ: kullanıcı talep, sipariş ve denetim kayıtlarına
+    referans verir; kaydı silmek bu geçmişi sahipsiz bırakırdı.
     """
     target = session.get(User, user_id)
     if target is None:
         raise HTTPException(status_code=404, detail="Kullanıcı bulunamadı.")
 
-    if target.status != UserStatus.PENDING.value:
+    _assert_can_manage(admin, target.role, target.site_id)
+
+    if target.id == admin.id:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=(
-                f"Bu kayıt zaten '{label_for(target.status, USER_STATUS_LABELS)}' "
-                "durumunda; tekrar karara bağlanamaz."
-            ),
+            detail="Kendi hesabınızı askıya alamazsınız.",
         )
 
-    if admin.role == UserRole.SITE_ADMIN.value:
-        if target.site_id != admin.site_id:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Yalnızca kendi yerleşkenizdeki kayıtları onaylayabilirsiniz.",
-            )
-        if target.role != UserRole.USER.value:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail=(
-                    "Yerleşke yöneticisi kayıtlarını yalnızca sistem yöneticisi "
-                    "onaylayabilir."
-                ),
-            )
-
-    if payload.override_role:
-        target.role = payload.override_role
-
-    target.status = (
-        UserStatus.ACTIVE.value if payload.approve else UserStatus.REJECTED.value
-    )
+    target.status = UserStatus.SUSPENDED.value
     target.reviewed_by = admin.username
     target.reviewed_at = utcnow()
-    target.review_note = payload.note
 
     audit.record(
         session,
         username=admin.username,
-        action="user.approve" if payload.approve else "user.reject",
+        action="user.suspend",
         entity_type="user",
         entity_id=target.id,
-        detail={
-            "kullanici": target.username,
-            "rol": target.role,
-            "yerleske_id": target.site_id,
-            "not": payload.note,
-        },
+        detail={"kullanici": target.username},
     )
     session.commit()
-    return _to_pending_out(target)
+    session.refresh(target)
+    return _to_user_out(target)

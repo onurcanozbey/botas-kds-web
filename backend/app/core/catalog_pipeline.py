@@ -60,6 +60,11 @@ class ItemContext:
 
     #: Kategori parametrelerinden gelen politika ayarları.
     service_level: float = 0.95
+    #: Kategorinin veritabanında tanımlı hesaplama motoru. Kategoriler
+    #: yönetici tarafından eklenebildiği için karar artık koddaki tablodan
+    #: değil kayıttan gelir; bu modül veritabanı tanımadığından değer buraya
+    #: veri olarak taşınır.
+    policy_override: str | None = None
     review_policy_override: str | None = None
     review_period_days: int | None = None
     annual_horizon_months: float = 12.0
@@ -456,6 +461,7 @@ def evaluate_item(context: ItemContext, as_of=None) -> ItemDecision:
         demand_model_type=context.demand_model_type,
         criticality_class=context.criticality_class,
         review_policy_override=context.review_policy_override,
+        policy_override=context.policy_override,
     )
 
     annual, lead, warnings = _build_estimate(context, decision)

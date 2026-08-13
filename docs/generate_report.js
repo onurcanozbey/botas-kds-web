@@ -312,7 +312,8 @@ const section1 = [
     "Bu rapor, sistemin profesyonel web teknolojileriyle yeniden yazılmış ve ardından kalıcı " +
       "bir veri katmanı, çok kategorili politika motoru, BOTAŞ'ın gerçek birim yapısını " +
       "yansıtan çok yerleşkeli yetkilendirme, sahadan gelen malzeme talepleri (ticket) ve bir " +
-      "sipariş iş akışıyla genişletilmiş halini belgeler. " +
+      "sipariş iş akışıyla genişletilmiş halini belgeler. Son aşamada ürün, kategori, " +
+      "bölge ve kullanıcı tanımlarının tamamı arayüzden yönetilebilir hale getirildi. " +
       "İstatistiksel metodoloji birebir korunmuş, mimari ve sunum katmanı baştan kurgulanmıştır. " +
       "Metodolojinin ayrıntılı gerekçeleri ilk raporda yer aldığından, burada özet olarak verilmiş; " +
       "ağırlık mimari, uygulama ve doğrulama tarafına kaydırılmıştır.",
@@ -366,7 +367,7 @@ const section2 = [
   formula("│   ├── app/db/         SQLAlchemy modelleri (13 tablo), oturum, seed"),
   formula("│   ├── app/repositories/ Veri erişimi (rotalar buradan çağırır)"),
   formula("│   ├── app/schemas.py  Pydantic istek/yanıt sözleşmeleri"),
-  formula("│   └── tests/          265 test (pytest)"),
+  formula("│   └── tests/          288 test (pytest)"),
   formula("├── frontend/           React · Vite · TypeScript · Tailwind"),
   formula("│   └── src/            pages · components · store · api · types · lib"),
   formula("└── docs/               Bu rapor ve grafiklerini üreten script'ler"),
@@ -531,8 +532,7 @@ const section4 = [
   makeTable(
     ["Sayfa", "Kim görür", "İşlevi"],
     [
-      ["Giriş", "herkes", "İki sekmeli giriş: Yönetici / Kullanıcı"],
-      ["Kayıt", "herkes", "Hiyerarşik birim seçimi, rol talebi, onay bekliyor bilgilendirmesi"],
+      ["Giriş", "herkes", "Tek formlu giriş; yönlendirme kullanıcının rolünden türetilir"],
       ["Taleplerim", "her oturum", "Talep oluşturma, durum takibi, yazışma, kendi biriminin salt-okunur stoğu"],
       ["Genel Özet", "yönetici · görüntüleyici", "Kapsamdaki birimlerin KPI'ları, ABC dağılımı, öncelikli öneriler"],
       ["Envanter", "yönetici · görüntüleyici", "Karar destek tablosu (Basit / Teknik görünüm)"],
@@ -540,9 +540,10 @@ const section4 = [
       ["Sipariş Takip", "yönetici · görüntüleyici", "Kanban panosu"],
       ["Kök Neden", "yönetici · görüntüleyici", "Olay kaydı ve Pareto analizi"],
       ["CSV Analizi", "yönetici · görüntüleyici", "Kayıtlı olmayan veri seti üzerinde hızlı analiz"],
-      ["Kullanıcı Onayları", "yönetici", "Bekleyen kayıtları onaylama / reddetme"],
+      ["Kullanıcılar", "yönetici", "Hesap açma, rol/birim değiştirme, şifre sıfırlama, askıya alma"],
       ["Stok Girişi", "yönetici", "Depoya giriş; siparişe bağlanırsa o sipariş kapanır"],
-      ["Katalog & Parametre", "sistem yöneticisi", "Kalem kritikliği, maliyetler, kategori politikaları"],
+      ["Ürünler & Parametreler", "sistem yöneticisi", "Ürün ekleme/listeleme, kritiklik, maliyetler, kategori politikaları"],
+      ["Kategori & Bölge", "sistem yöneticisi", "Kategori ve bölge ekleme/listeleme"],
     ],
     [2200, 2700, 4460],
     { fontSize: 15 },
@@ -562,9 +563,76 @@ const section4 = [
       "seçim her istekte 403 üretirdi.",
   ),
   spacer(200),
-  h2("4.5 Bildirim Rozetleri"),
+  h2("4.5 Yönetim Panelleri"),
   p(
-    "Bekleyen iş, kullanıcının o sayfayı açmasını beklemeden görünür olmalıdır. Üç menü " +
+    "Sistem kendi kendini kurabilir: ürün, kategori, bölge ve kullanıcı tanımlarının " +
+      "hepsi arayüzden yönetilir. Bu, kavram kanıtını \"gösterilebilir bir demo\" " +
+      "olmaktan çıkarıp kuruma teslim edilebilir bir araca yaklaştırır — yeni bir birim " +
+      "açıldığında ya da yeni bir malzeme grubu tanımlandığında kod değişikliği " +
+      "gerekmez.",
+  ),
+  makeTable(
+    ["Panel", "Ne yapılır", "Kritik kural"],
+    [
+      [
+        "Ürünler",
+        "Katalog kalemi ekle/listele/düzenle; kritiklik (VED) ve maliyet parametreleri",
+        "Silme yerine pasifleştirme; geçmiş siparişler kaleme referans verir",
+      ],
+      [
+        "Kategoriler",
+        "Kategori ekle/listele; hesaplama motorunu seç",
+        "Motor seçimi zorunlu; yerleşik kategoriler pasifleştirilemez",
+      ],
+      [
+        "Bölgeler",
+        "Birim ekle/listele; üst birim, tip ve konum ata",
+        "Üst birim döngüsü reddedilir; kullanıcısı olan birim kapatılamaz",
+      ],
+      [
+        "Kullanıcılar",
+        "Hesap aç, rol/birim değiştir, şifre sıfırla, askıya al",
+        "Yerleşke yöneticisi yalnızca kendi biriminde saha kullanıcısı açabilir",
+      ],
+    ],
+    [1700, 4100, 3560],
+    { fontSize: 15 },
+  ),
+  spacer(200),
+  rich(
+    "Kategori yönetiminin ardında bir mimari sorun vardı: kategoriler kodda bir " +
+      "sabit listeydi ve hangi hesaplama motorunun çalışacağı bu listeye bağlıydı. " +
+      "Tanımlar veritabanına taşınırken hesaplama çekirdeğinin saflığı korundu — ",
+    ["core/policy_router.py hâlâ veritabanı tanımıyor", true],
+    "; kaydı okuyan katman, seçilen motoru ona veri olarak geçiriyor. Bu ayrım " +
+      "korunmasaydı çekirdek modül ORM'e bağlanır ve sunucu ayağa kaldırılmadan " +
+      "test edilemez hale gelirdi.",
+  ),
+  p(
+    "Kategori eklerken motor seçimi zorunlu tutuluyor. İsteğe bağlı bırakılsaydı " +
+      "seçim yapılmayan kategori sessizce Weibull+EOQ varsayılanına düşer, kullanıcı " +
+      "da malzemesinin yanlış bir modelle yönetildiğini fark etmezdi.",
+  ),
+  new Paragraph({ children: [new PageBreak()] }),
+  h2("4.6 Görsel Dil"),
+  p(
+    "Arayüz düzeni AdminLTE'nin klasik yönetim paneli desenini izler: solda sabit, " +
+      "bölümlere ayrılmış koyu bir kenar çubuğu; üstte sayfa başlığı, birim seçici ve " +
+      "oturum kontrollerini taşıyan ince bir şerit. Önceki yatay sekme şeridinden " +
+      "buna geçildi, çünkü menü on bir öğeye çıkınca yatay şerit kaydırma gerektiriyor " +
+      "ve sondaki öğeler görünmez oluyordu.",
+  ),
+  p(
+    "Renk paleti kurumsal kimlikle uyumlu olacak biçimde kırmızı/beyaz ağırlıklıdır. " +
+      "Bu bir sorun doğurur: kırmızı, stok uyarılarında da \"kritik\" anlamı taşır. " +
+      "Ayrım ton üzerinden kurulmuştur — marka kırmızısı koyu ve bordoya çalar, uyarı " +
+      "kırmızısı parlak ve turuncuya çalar; aynı yüzeyde bulunduklarında birbirine " +
+      "karışmazlar.",
+  ),
+  new Paragraph({ children: [new PageBreak()] }),
+  h2("4.7 Bildirim Rozetleri"),
+  p(
+    "Bekleyen iş, kullanıcının o sayfayı açmasını beklemeden görünür olmalıdır. İki menü " +
       "öğesi, mesajlaşma uygulamalarının uygulama simgesindeki sayaca benzer bir rozet " +
       "taşır:",
   ),
@@ -576,11 +644,6 @@ const section4 = [
         "Sipariş Takip",
         "Karar bekleyen sipariş önerileri",
         "Öneri siparişe çevrildiğinde veya iptal edildiğinde",
-      ],
-      [
-        "Kullanıcı Onayları",
-        "Onay bekleyen kayıtlar",
-        "Kayıt onaylandığında veya reddedildiğinde",
       ],
     ],
     [2300, 3200, 3860],
@@ -595,7 +658,7 @@ const section4 = [
       "gelmeye başlardı — bildirimlerin işe yaramaz hale gelmesinin en yaygın yolu budur.",
   ),
   p(
-    "Sayılar tek bir uç noktadan (üç COUNT sorgusu) gelir. Tazeleme iki katmanlıdır: bir " +
+    "Sayılar tek bir uç noktadan (iki COUNT sorgusu) gelir. Tazeleme iki katmanlıdır: bir " +
       "eylemin hemen ardından — kullanıcı az önce bitirdiği işin hâlâ beklediğini görürse " +
       "sisteme güvenmez — ve altmış saniyede bir yoklamayla, çünkü sayacı değiştiren " +
       "olayların bir kısmı başka bir kullanıcıdan gelir. Gerçek zamanlı taşıma " +
@@ -1003,7 +1066,7 @@ const section5b = [
           + "dayalı yanıtlar.",
       )
     : p("Pareto analizi, yeterli olay kaydı biriktiğinde anlamlı hale gelir."),
-  h2("6.7 Roller, Yetki Kapsamı ve Kayıt Akışı"),
+  h2("6.7 Roller, Yetki Kapsamı ve Hesap Yönetimi"),
   p(
     "Dört rol tanımlıdır. Sistem Yöneticisi tüm birimleri görür ve kurum geneli ayarları "
       + "(katalog, kategori parametreleri) değiştirir. Yerleşke Yöneticisi yalnızca kendi "
@@ -1018,8 +1081,9 @@ const section5b = [
       ["Talepleri karşılama", "—", "Kendi birimi", "Tümü", "—"],
       ["Analitik ekranlar", "—", "Kendi birimi", "Tümü", "Tümü"],
       ["Sipariş yürütme, stok girişi", "—", "Evet", "Evet", "—"],
-      ["Kullanıcı kaydı onaylama", "—", "Kendi biriminin kullanıcıları", "Yönetici kayıtları dahil", "—"],
-      ["Katalog / kategori parametreleri", "—", "—", "Evet", "—"],
+      ["Hesap açma / şifre sıfırlama", "—", "Kendi biriminde, saha kullanıcısı", "Her birim, her rol", "—"],
+      ["Ürün (katalog kalemi) ekleme", "—", "—", "Evet", "—"],
+      ["Kategori ve bölge tanımlama", "—", "—", "Evet", "—"],
     ],
     [2700, 1750, 1750, 1650, 1510],
     { align: ["l", "c", "c", "c", "c"], fontSize: 15 },
@@ -1035,18 +1099,35 @@ const section5b = [
       + "götürmeme tercihidir. Her yönetici işlemi denetim izine yazılır.",
   ),
   p(
-    "Sisteme yeni kullanıcı, kayıt formundan katılır. Kayıt hesabı doğrudan açmaz; hesap "
-      + "onay bekler durumunda oluşur ve yetkili bir yönetici karara bağlayana kadar giriş "
-      + "denemeleri reddedilir. Onay merci talep edilen role göre değişir:",
-  ),
-  bullet("Saha kullanıcısı kayıtlarını, kişinin seçtiği birimin yerleşke yöneticisi onaylar."),
-  bullet(
-    "Yerleşke yöneticisi kayıtlarını yalnızca sistem yöneticisi onaylar. Bu kural olmasaydı "
-      + "kayıt formundan herkes kendini yönetici ilan edip sipariş yürütebilirdi.",
+    "Sisteme kendi kaydını oluşturarak girmek mümkün değildir; hesaplar yalnızca " +
+      "yönetici tarafından açılır. Yönetici rolü seçer, şifreyi belirler ve kullanıcıya " +
+      "kendisi iletir. Hesap doğrudan etkin açılır: kaydı zaten yetkili biri " +
+      "oluşturduğu için ayrıca bir onay adımı, hiçbir soruyu yanıtlamayan bir ara " +
+      "durum olurdu.",
   ),
   bullet(
-    "Onaylayan yönetici, kaydı reddetmek yerine rolü düşürerek de onaylayabilir; böylece "
-      + "yanlış rol talep eden kişi yeniden kayıt yapmak zorunda kalmaz.",
+    "Sistem yöneticisi her birimde ve her rolde hesap açabilir; yerleşke yöneticisi " +
+      "yalnızca kendi biriminde ve yalnızca saha kullanıcısı açabilir. İkinci kural " +
+      "olmasaydı bir yerleşke yöneticisi kendine ikinci bir yönetici hesabı açıp yetki " +
+      "sınırını kendi eliyle genişletebilirdi.",
+  ),
+  bullet(
+    "Yönetici sonradan şifre sıfırlayabilir, rol ve birim değiştirebilir, hesabı " +
+      "askıya alabilir. Şifrenin kendisi denetim kaydına asla yazılmaz; yalnızca " +
+      "sıfırlandığı bilgisi tutulur.",
+  ),
+  bullet(
+    "Hesap silme yoktur, askıya alma vardır: kullanıcı talep, sipariş ve denetim " +
+      "kayıtlarına referans verir, silmek bu geçmişi sahipsiz bırakırdı. Yönetici " +
+      "kendi hesabını askıya alamaz ve kendi rolünü düşüremez — son yöneticinin " +
+      "kendini kilitlemesi sistemi yönetilemez hale getirirdi.",
+  ),
+  p(
+    "Projenin bir ara sürümünde açık bir kayıt formu ve onay kuyruğu vardı. " +
+      "Kaldırıldı: \"bu kişi gerçekten bu birimde çalışıyor mu?\" sorusunun tek " +
+      "güvencesi zaten onaylayan yöneticinin bilgisiydi; hesabı doğrudan ona " +
+      "açtırmak aynı güvenceyi bir adım eksiltmeden sağlıyor ve onay-bekleme " +
+      "durumunu tamamen ortadan kaldırıyor.",
   ),
   calloutBox(
     "Kapsam sınırı:",
@@ -1112,7 +1193,7 @@ const section6 = [
   h1("7. Doğrulama ve Test"),
   h2("7.1 Otomatik Test Paketi"),
   p(
-    "Sistem 265 otomatik testle doğrulanmaktadır (Streamlit sürümünde 8, web sürümünün ilk " +
+    "Sistem 288 otomatik testle doğrulanmaktadır (Streamlit sürümünde 8, web sürümünün ilk " +
     "tesliminde 36 test vardı). Testler dört gruba " +
       "ayrılır: hesaplama motorunun matematiksel doğruluğu, kalıcılık şemasının bütünlüğü, " +
     "API'nin arayüzle olan sözleşmesi ve yetki kapsamının gerçekten zorlanıp zorlanmadığı.",
@@ -1138,7 +1219,7 @@ const section6 = [
   ),
   spacer(240),
   h2("7.2 Derleme ve Tip Güvenliği"),
-  bullet("265/265 test başarılı (pytest)."),
+  bullet("288/288 test başarılı (pytest)."),
   bullet("TypeScript derleyicisi katı (strict) kipte hatasız: kullanılmayan değişken, örtük any ve eksik null denetimi yok."),
   bullet("Üretim derlemesi başarılı; çıktı üç parçaya ayrılmıştır (uygulama 412 kB, grafik kütüphanesi 420 kB, diğer bağımlılıklar 57 kB). Nadiren değişen grafik kütüphanesinin ayrı tutulması, uygulama kodu güncellendiğinde tarayıcı önbelleğinin boşa çıkmasını engeller."),
   bullet("Uçtan uca akış tarayıcıda doğrulanmıştır: veri üretimi, analiz, grafiklerin çizimi, tablo sıralaması ve parametre değişiminde otomatik yeniden hesap."),
@@ -1165,10 +1246,11 @@ const section6 = [
       ["Kapsam", "Tek kategori (IT donanımı)", "Yedi kategori, beş hesaplama motoru"],
       ["Yerleşke", "Tek, örtük", "18 BOTAŞ birimi; üç seviyeli hiyerarşi, filtre + birleşik özet"],
       ["Yetki", "Yok", "JWT; dört rol, yerleşke bazlı kapsam denetimi"],
-      ["Kullanıcı yönetimi", "Yok", "Kayıt formu + role göre değişen onay merci"],
+      ["Kullanıcı yönetimi", "Yok", "Yönetici paneli: hesap açma, rol/birim atama, şifre sıfırlama"],
+      ["Referans veriler", "Kodda sabit", "Ürün, kategori ve bölge arayüzden yönetilir"],
       ["Sahadan girdi", "Yok", "Talep (ticket) akışı; iki yanıt yolu"],
       ["Sipariş", "Yalnızca uyarı metni", "Durum makineli iş akışı (Kanban); talepten de doğar"],
-      ["Test", "8 test", "265 test (motor · şema · API sözleşmesi · yetki kapsamı)"],
+      ["Test", "8 test", "288 test (motor · şema · API sözleşmesi · yetki kapsamı · yönetim)"],
     ],
     [1700, 3630, 4030],
   ),
@@ -1191,7 +1273,7 @@ const section7 = [
   bullet("Weibull parametreleri donanım türü başına tek bir dağılımla modellenir; üretici veya model bazında ayrıştırma yapılmamıştır."),
   bullet("Kohortların zamanla yaşlanması (renewal) tek periyotluk ufuklar için hesaplanır; çok periyotlu Monte Carlo simülasyonu ileri bir geliştirme olarak önerilir."),
   bullet("Kimlik doğrulama PoC düzeyindedir: JWT tabanlı, dört rollü. Kurumsal dizin (LDAP/SSO) bütünleşmesi, çok faktörlü doğrulama, jeton iptali ve şifre politikası kapsam dışıdır."),
-  bullet("Kayıt akışı da PoC düzeyindedir: kayıt formu kimlik doğrulaması gerektirmez, e-posta doğrulaması ve hız sınırlaması içermez. Kişinin gerçekten ilgili birimde çalıştığı yalnızca onaylayan yöneticinin bilgisine dayanır; kurumsal dağıtımda kayıt kurum dizininden gelmeli, form yalnızca yetki talebi için kullanılmalıdır."),
+  bullet("Hesap açma akışı da PoC düzeyindedir: şifreyi yönetici belirler ve kullanıcıya kendisi iletir. İlk girişte şifre değiştirme zorunluluğu, karmaşıklık kuralı ve süre aşımı yoktur; şifre yönetici ekranında açık metin gösterilir. Kurumsal dağıtımda hesaplar kurum dizininden (LDAP/SSO) gelmeli, panel yalnızca yetki ataması için kullanılmalıdır."),
   bullet("Bildirim yalnızca uygulama içidir: bekleyen iş, navigasyondaki rozetlerle ve kuyruk sıralamasıyla gösterilir, e-posta veya SMS gönderilmez. Rozetler altmış saniyelik yoklamayla tazelendiğinden bir talebin rozette görünmesi en fazla bir dakika sürer; uygulamayı hiç açmayan kullanıcı haberdar olmaz. Gerçek zamanlı taşıma (WebSocket / SSE) kapsam dışıdır."),
   bullet("Kalıcılık SQLite üzerinde ve şema göçü (migration) aracı olmadan kurulmuştur; şema değişiklikleri şu an veritabanının yeniden kurulmasını gerektirir. Çok kullanıcılı kurumsal dağıtımda PostgreSQL ve Alembic önerilir."),
   bullet("Geçmiş analiz sonuçlarının anlık görüntüsü saklanmaz; yalnızca güncel durum ve olay/denetim kayıtları tutulur. Dönemsel karşılaştırma isteniyorsa analiz çıktısının da versiyonlanması gerekir."),
@@ -1255,7 +1337,6 @@ const section7 = [
       ["admin", "admin123", "Sistem yöneticisi (tüm birimler)"],
       ["ceyhan.admin", "admin123", "Yerleşke yöneticisi — Petrol İşletmeleri Bölge Müdürlüğü"],
       ["ceyhan.kullanici", "kullanici123", "Saha kullanıcısı — Petrol İşletmeleri Bölge Müdürlüğü"],
-      ["dortyol.kullanici", "kullanici123", "Saha kullanıcısı — Dörtyol Terminali"],
       ["izleyici", "viewer123", "Görüntüleyici (salt okunur, tüm birimler)"],
     ],
     [2200, 1900, 5260],
