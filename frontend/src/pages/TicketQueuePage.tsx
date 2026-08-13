@@ -158,8 +158,13 @@ export function TicketQueuePage() {
       <div className="grid gap-5 lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)]">
         <section className="card overflow-hidden">
           <header className="card-header flex-col items-stretch gap-3">
-            <div className="flex items-center justify-between gap-3">
-              <div>
+            <div className="flex items-start justify-between gap-3">
+              {/* `min-w-0` şart: flex öğesinin varsayılan `min-width: auto`
+                  değeri, uzun alt başlığın kutuyu içeriği kadar geniş
+                  tutmasına ve "Yenile" düğmesini kartın dışına itmesine yol
+                  açıyordu (kartta `overflow-hidden` olduğu için düğme
+                  görünmüyordu). */}
+              <div className="min-w-0">
                 <h2 className="card-title">Talep Kuyruğu</h2>
                 <p className="mt-0.5 text-xs text-slate-500">
                   {user?.is_super_admin
@@ -181,7 +186,10 @@ export function TicketQueuePage() {
               </button>
             </div>
 
-            <div className="thin-scroll flex gap-1 overflow-x-auto">
+            {/* Yatay kaydırma yerine sarmalama: 420px'lik kolonda altı filtre
+                tek satıra sığmıyor ve kaydırılabilir olduğu belli olmadığı
+                için "Kapandı" seçeneği kullanıcıya hiç görünmüyordu. */}
+            <div className="flex flex-wrap gap-1">
               {STATUS_FILTERS.map((filter) => (
                 <button
                   key={filter.label}
