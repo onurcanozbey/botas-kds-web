@@ -84,14 +84,20 @@ export function TicketList({
                     )}
                   </div>
 
-                  <p className="mt-1 truncate text-sm font-medium text-slate-900">
+                  {/* Kesmek yerine iki satıra sarmalanır. Talep başlığı
+                      kuyruktaki tek ayırt edici bilgidir; "Gaz maskesi
+                      filtresi acil ih…" gibi kesilmiş bir başlık, yöneticinin
+                      talebi açmadan önce ne olduğunu anlamasını engeller. */}
+                  <p className="mt-1 line-clamp-2 text-sm leading-snug font-medium text-slate-900">
                     {ticket.title}
                   </p>
 
                   <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
-                    <span className="inline-flex items-center gap-1">
-                      <Package className="size-3" aria-hidden="true" />
-                      {ticket.item_name ?? ticket.item_description ?? 'Katalog dışı'}
+                    <span className="inline-flex min-w-0 items-center gap-1">
+                      <Package className="size-3 shrink-0" aria-hidden="true" />
+                      <span className="break-words">
+                        {ticket.item_name ?? ticket.item_description ?? 'Katalog dışı'}
+                      </span>
                     </span>
                     {/* `age_hours` sonuçlanmış taleplerde ÇÖZÜM SÜRESİNİ,
                         açık taleplerde bekleme süresini ölçer; etiket buna
@@ -119,7 +125,10 @@ export function TicketList({
                   </div>
 
                   {showRequester && (
-                    <p className="mt-1 truncate text-xs text-slate-400">
+                    // Birim adları uzun ("Petrol İşletmeleri Bölge Müdürlüğü");
+                    // kesildiğinde yönetici hangi yerleşkeden geldiğini
+                    // ayırt edemiyordu.
+                    <p className="mt-1 text-xs leading-snug text-slate-400">
                       {ticket.created_by_name} · {ticket.site_name}
                     </p>
                   )}
