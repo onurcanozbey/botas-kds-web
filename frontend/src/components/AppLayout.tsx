@@ -186,7 +186,7 @@ export function Sidebar({
       {/* Marka */}
       <div className="flex items-center gap-3 border-b border-white/10 px-4 py-4">
         <div className="grid size-10 shrink-0 place-items-center rounded-lg bg-white">
-          <BotasLogo className="size-7 text-brand-600" title="BOTAŞ" />
+          <BotasLogo className="size-7" title="BOTAŞ" />
         </div>
         <div className="min-w-0">
           <p className="text-sm font-semibold text-white">BOTAŞ</p>

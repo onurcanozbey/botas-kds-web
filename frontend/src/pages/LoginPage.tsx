@@ -77,7 +77,7 @@ export function LoginPage() {
         {/* ---- Kurum kimliği ---- */}
         <div className="mb-6 flex flex-col items-center gap-3 text-center">
           <div className="grid size-20 place-items-center rounded-2xl bg-white shadow-lg">
-            <BotasLogo className="size-14 text-brand-600" title="BOTAŞ" />
+            <BotasLogo className="size-14" title="BOTAŞ" />
           </div>
           <div>
             <p className="text-xs font-semibold tracking-[0.2em] text-brand-100 uppercase">

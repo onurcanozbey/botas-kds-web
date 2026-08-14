@@ -130,6 +130,20 @@ const image = (filename, widthPx, heightPx) =>
     keepNext: true,
   });
 
+/** Kapaktaki kurum logosu. `image()` figures/ altına baktığı için ayrı duruyor. */
+const coverLogo = (widthPx, heightPx) =>
+  new Paragraph({
+    children: [
+      new ImageRun({
+        type: "png",
+        data: fs.readFileSync(path.join(__dirname, "botas-logo.png")),
+        transformation: { width: widthPx, height: heightPx },
+      }),
+    ],
+    alignment: AlignmentType.CENTER,
+    spacing: { before: 900, after: 200 },
+  });
+
 const pageBreak = () => new Paragraph({ children: [new PageBreak()] });
 
 const spacer = (after = 120) => new Paragraph({ text: "", spacing: { after } });
@@ -230,11 +244,9 @@ function makeTable(headers, bodyRows, colWidths, opts = {}) {
 // Kapak
 // ---------------------------------------------------------------------------
 const titleBlock = [
-  new Paragraph({
-    children: [new TextRun({ text: "BOTAŞ", bold: true, font: FONT, size: 52, color: ACCENT })],
-    alignment: AlignmentType.CENTER,
-    spacing: { before: 1200, after: 80 },
-  }),
+  // Kurum adı logonun kendisinde yazılı olduğu için ayrıca metin olarak
+  // tekrarlanmıyor. Oran korunuyor: kaynak 600×738.
+  coverLogo(122, 150),
   new Paragraph({
     children: [new TextRun({ text: "Bilgi Teknolojileri (IT) Stajı — Proje Raporu", font: FONT, size: 26, color: MUTED })],
     alignment: AlignmentType.CENTER,
