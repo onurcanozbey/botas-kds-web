@@ -44,12 +44,12 @@ export function OrdersPage() {
   // güncellenmezse bir sonraki yoklamaya (60 sn) kadar yanlış sayı gösterir.
   const handleGenerate = async () => {
     await generateSuggestions()
-    void refreshNotifications()
+    void refreshNotifications(selectedSiteId)
   }
 
   const handleMove = async (orderId: number, toStatus: OrderStatus) => {
     await moveOrder(orderId, toStatus)
-    void refreshNotifications()
+    void refreshNotifications(selectedSiteId)
   }
 
   const siteName =

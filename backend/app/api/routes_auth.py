@@ -26,9 +26,10 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from fastapi.security import OAuth2PasswordRequestForm
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session
 
 from ..core.enums import (
     USER_ROLE_LABELS,
@@ -38,7 +39,7 @@ from ..core.enums import (
     label_for,
 )
 from ..core.timeutil import utcnow
-from ..db.models import Site, User
+from ..db.models import Site, Ticket, TicketMessage, User
 from ..repositories import audit, users as users_repo
 from ..schemas import (
     TokenResponse,
@@ -373,3 +374,97 @@ async def deactivate_user(user_id: int, session: DbSession, admin: AdminUser) ->
     session.commit()
     session.refresh(target)
     return _to_user_out(target)
+
+
+def _history_refs(session: Session, user_id: int) -> dict[str, int]:
+    """Kullanıcıya bağlı geçmiş kayıtlarını sayar (silme engeli için)."""
+    return {
+        "talep": session.scalar(
+            select(func.count(Ticket.id)).where(Ticket.created_by_id == user_id)
+        )
+        or 0,
+        "mesaj": session.scalar(
+            select(func.count(TicketMessage.id)).where(
+                TicketMessage.author_id == user_id
+            )
+        )
+        or 0,
+        "atanan talep": session.scalar(
+            select(func.count(Ticket.id)).where(Ticket.assigned_to_id == user_id)
+        )
+        or 0,
+    }
+
+
+@router.delete(
+    "/users/{user_id}/permanent",
+    status_code=status.HTTP_204_NO_CONTENT,
+    # 204 gövdesiz bir yanıttır. `response_model=None` şart: FastAPI aksi
+    # halde `-> None` dönüş imzasını bir yanıt modeli sanıyor ve gövdesiz
+    # durum koduyla çelişince açılışta hata veriyor.
+    response_model=None,
+    response_class=Response,
+)
+async def delete_user(user_id: int, session: DbSession, admin: AdminUser) -> None:
+    """Hesabı kalıcı olarak siler.
+
+    Askıya alma (`DELETE /users/{id}`) hesabı kapatır ama kaydı bırakır;
+    geçmişi olan kullanıcılar için doğru davranış budur. Bu uç nokta ise
+    kaydı gerçekten kaldırır ve yalnızca **hiç geçmişi olmayan** hesaplar
+    için çalışır: yanlış açılmış, adı hatalı yazılmış, hiç kullanılmamış
+    hesaplar. Yönetici panelinde askıya alma yanında silme de istendi;
+    ikisinin farkı budur.
+
+    Geçmişi olan hesap silinmiyor, çünkü `Ticket.created_by_id` üzerindeki
+    ilişki CASCADE: kaydı silmek kullanıcının açtığı talepleri de sessizce
+    silerdi. Bir hesabı temizlemek için talep geçmişinin yok olması kabul
+    edilemez, o yüzden bu durumda 409 dönüp askıya almaya yönlendiriyoruz.
+    """
+    target = session.get(User, user_id)
+    if target is None:
+        raise HTTPException(status_code=404, detail="Kullanıcı bulunamadı.")
+
+    _assert_can_manage(admin, target.role, target.site_id)
+
+    if target.id == admin.id:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Kendi hesabınızı silemezsiniz.",
+        )
+
+    # Son sistem yöneticisi silinemez; sistem yönetilemez hale gelirdi.
+    if target.role == UserRole.SUPER_ADMIN.value:
+        kalan = session.scalar(
+            select(func.count(User.id)).where(
+                User.role == UserRole.SUPER_ADMIN.value, User.id != target.id
+            )
+        )
+        if not kalan:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Sistemdeki son sistem yöneticisi silinemez.",
+            )
+
+    refs = {ad: n for ad, n in _history_refs(session, target.id).items() if n}
+    if refs:
+        ozet = ", ".join(f"{n} {ad}" for ad, n in refs.items())
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"Bu hesabın geçmişi var ({ozet}). Silmek bu kayıtları da "
+                "götürürdü; hesabı askıya alın."
+            ),
+        )
+
+    # Denetim kaydı kullanıcıyı ada göre tutuyor (yabancı anahtar değil),
+    # bu yüzden silinen hesabın izi kayıtta kalıyor.
+    audit.record(
+        session,
+        username=admin.username,
+        action="user.delete",
+        entity_type="user",
+        entity_id=target.id,
+        detail={"kullanici": target.username, "rol": target.role},
+    )
+    session.delete(target)
+    session.commit()

@@ -791,12 +791,14 @@ export interface TicketOptions {
  * bekleniyor" anlamına gelir; yalnızca açık iş sayısı değildir.
  */
 export interface NotificationCounts {
-  /** Hiç yanıt almamış açık talepler (Talep Kuyruğu). */
+  /** Hiç yanıt almamış açık talepler (Talep Kuyruğu) — seçili yerleşkede. */
   unanswered_tickets: number
-  /** Karar bekleyen sipariş önerileri (Sipariş Takip). */
+  /** Karar bekleyen sipariş önerileri (Sipariş Takip) — seçili yerleşkede. */
   orders_awaiting_action: number
   /** Sunucuda toplanır; istemcinin ayrı bir toplama kuralı olmaması için. */
   total: number
+  /** Yetkide olup seçili yerleşke filtresinin dışında kalan bekleyen iş. */
+  outside_scope: number
 }
 
 // --- Kategori ve bölge yönetimi --------------------------------------------

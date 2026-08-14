@@ -52,6 +52,7 @@ function AppShell({ children }: { children: React.ReactNode }) {
   const loadReference = useCatalogStore((state) => state.loadReference)
   const sitesLoaded = useCatalogStore((state) => state.sites.length > 0)
   const refreshNotifications = useNotificationStore((state) => state.refresh)
+  const selectedSiteId = useCatalogStore((state) => state.selectedSiteId)
 
   useEffect(() => {
     if (status === 'authenticated' && !sitesLoaded) void loadReference()
@@ -61,14 +62,21 @@ function AppShell({ children }: { children: React.ReactNode }) {
   // gerekli çünkü sayaçları değiştiren olayların bir kısmı BAŞKA bir
   // kullanıcıdan gelir (sahadaki biri talep açtığında yöneticinin rozeti
   // kendiliğinden artmalı). Gerçek zamanlı taşıma (WebSocket/SSE) kapsam
-  // dışı; üç COUNT sorgusu için dakikalık yoklama yeterli ve ucuz.
+  // dışı; iki COUNT sorgusu için dakikalık yoklama yeterli ve ucuz.
+  //
+  // `selectedSiteId` bağımlılıkta: yerleşke değiştiğinde rozet, ekrandaki
+  // listeyle aynı kümeyi saymak için hemen yeniden çekilmeli — bir sonraki
+  // yoklamaya kadar beklerse rozet bir dakika boyunca listeyle çelişir.
   useEffect(() => {
     if (status !== 'authenticated') return
 
-    void refreshNotifications()
-    const timer = window.setInterval(() => void refreshNotifications(), POLL_INTERVAL_MS)
+    void refreshNotifications(selectedSiteId)
+    const timer = window.setInterval(
+      () => void refreshNotifications(selectedSiteId),
+      POLL_INTERVAL_MS,
+    )
     return () => window.clearInterval(timer)
-  }, [status, refreshNotifications])
+  }, [status, refreshNotifications, selectedSiteId])
 
   return <AppLayout>{children}</AppLayout>
 }

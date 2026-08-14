@@ -23,12 +23,14 @@ import {
   Pencil,
   RefreshCw,
   Search,
+  Trash2,
   UserPlus,
   UserX,
   Users,
 } from 'lucide-react'
 import {
   createUser,
+  deleteUser,
   fetchManagedUsers,
   suspendUser,
   toErrorMessage,
@@ -246,6 +248,32 @@ export function AdminUsersPage() {
       setNotice(`${user.full_name} askıya alındı; artık giriş yapamaz.`)
       await load()
     } catch (err) {
+      setError(toErrorMessage(err))
+    } finally {
+      setPending(false)
+    }
+  }
+
+  // Silme geri alınamaz, o yüzden onay isteniyor. Askıya alma için onay
+  // sorulmuyor: o işlem geri alınabilir ve her tıklamada onay istemek
+  // uyarıyı anlamsızlaştırırdı.
+  const handleDelete = async (user: ManagedUser) => {
+    const onay = window.confirm(
+      `${user.full_name} (${user.username}) hesabı kalıcı olarak silinecek. ` +
+        'Bu işlem geri alınamaz.\n\nHesabı geçici olarak kapatmak istiyorsanız ' +
+        '"Askıya al" seçeneğini kullanın.',
+    )
+    if (!onay) return
+
+    setPending(true)
+    setError(null)
+    try {
+      await deleteUser(user.id)
+      setNotice(`${user.full_name} hesabı silindi.`)
+      await load()
+    } catch (err) {
+      // Geçmişi olan hesap silinemiyor; sunucu bunu 409 ile ve gerekçesiyle
+      // söylüyor, mesajı olduğu gibi gösteriyoruz.
       setError(toErrorMessage(err))
     } finally {
       setPending(false)
@@ -619,6 +647,22 @@ export function AdminUsersPage() {
                               Etkinleştir
                             </button>
                           )}
+                          {/* Silme, askıya almadan görsel olarak ayrılıyor:
+                              biri geri alınabilir, diğeri değil. */}
+                          <button
+                            type="button"
+                            disabled={pending || isSelf}
+                            onClick={() => void handleDelete(user)}
+                            title={
+                              isSelf
+                                ? 'Kendi hesabınızı silemezsiniz'
+                                : 'Hesabı kalıcı olarak sil'
+                            }
+                            className="cursor-pointer rounded-lg border border-critical-200 px-2 py-1 text-xs text-critical-600 transition-colors hover:bg-critical-50 disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            <Trash2 className="size-3" aria-hidden="true" />
+                            <span className="sr-only">Sil</span>
+                          </button>
                         </div>
                       </td>
                     </tr>

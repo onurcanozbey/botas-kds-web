@@ -19,6 +19,13 @@
  * Sessiz başarısızlık bilinçli: bu uç nokta koptuğunda kullanıcıya hata
  * göstermek yanıltıcı olurdu — rozet yardımcı bir işaret, sayfanın kendisi
  * değil. Hata durumunda eldeki sayılar korunur.
+ *
+ * **Sayaçlar seçili yerleşkeye göre daraltılır.** Daraltılmadığı sürümde
+ * rozet, aynı ekrandaki listeyle çelişiyordu: bir yerleşke seçilince liste
+ * boşalıyor ama rozet eski sayıyı göstermeye devam ediyordu, bu da rozetin
+ * bozuk olduğu izlenimini veriyordu. Filtre dışında kalan iş `outside_scope`
+ * alanında geliyor ve arayüzde ayrıca gösteriliyor — daraltma hiçbir işi
+ * gizlemiyor.
  */
 
 import { create } from 'zustand'
@@ -32,11 +39,13 @@ const EMPTY: NotificationCounts = {
   unanswered_tickets: 0,
   orders_awaiting_action: 0,
   total: 0,
+  outside_scope: 0,
 }
 
 interface NotificationState {
   counts: NotificationCounts
-  refresh: () => Promise<void>
+  /** `siteId` verilmezse yetki kapsamının tamamı sayılır. */
+  refresh: (siteId?: number | null) => Promise<void>
   reset: () => void
 }
 
@@ -49,10 +58,10 @@ let sequence = 0
 export const useNotificationStore = create<NotificationState>((set) => ({
   counts: EMPTY,
 
-  async refresh() {
+  async refresh(siteId) {
     const current = ++sequence
     try {
-      const counts = await fetchNotificationCounts()
+      const counts = await fetchNotificationCounts(siteId)
       if (current !== sequence) return
       set({ counts })
     } catch {

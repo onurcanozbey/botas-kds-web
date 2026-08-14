@@ -9,12 +9,21 @@ edildiği origin buraya eklenmelidir.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+#: backend/ klasörü — bu dosya `backend/app/config.py` içinde.
+BACKEND_DIR = Path(__file__).resolve().parent.parent
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=".env", env_file_encoding="utf-8", extra="ignore"
+        # .env de backend/ klasörüne sabitlendi: aksi halde sunucu başka bir
+        # dizinden başlatıldığında ortam ayarları sessizce okunmuyordu.
+        env_file=BACKEND_DIR / ".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
     )
 
     app_name: str = "BOTAŞ Akıllı Envanter Sistemi API"
@@ -29,7 +38,15 @@ class Settings(BaseSettings):
 
     # --- Kalıcılık ---------------------------------------------------------
     #: SQLite dosya yolu. Testler bunu bellek içi veritabanıyla değiştirir.
-    database_url: str = "sqlite:///./botas_kds.db"
+    #:
+    #: Yol MUTLAK: eskiden `sqlite:///./botas_kds.db` yazıyordu ve dosya
+    #: çalışma dizinine göre çözülüyordu. Sunucu backend/ dışından
+    #: başlatıldığında (örneğin depo kökünden `uvicorn --app-dir backend`)
+    #: SQLAlchemy orada bulamadığı dosyayı sessizce YENİDEN oluşturuyor,
+    #: açılıştaki seed onu dolduruyordu; sonuç, hiçbir hata vermeden boş bir
+    #: sisteme bakmak oluyordu. Veritabanının yeri artık nereden
+    #: başlatıldığına bağlı değil.
+    database_url: str = f"sqlite:///{(BACKEND_DIR / 'botas_kds.db').as_posix()}"
 
     # --- Kimlik doğrulama --------------------------------------------------
     #: JWT imzalama anahtarı. ÜRETİMDE mutlaka ortam değişkeniyle

@@ -1006,15 +1006,24 @@ class NotificationCounts(BaseModel):
 
     Sayılar kullanıcının kapsamına göre daraltılır: yerleşke yöneticisi
     yalnızca kendi biriminin bekleyen işlerini görür.
+
+    Ayrıca arayüzdeki yerleşke seçicisi de sayaçları daraltır. Rozet, aynı
+    ekranda duran listeyle ve KPI kartlarıyla aynı kümeyi saymalı; farklı
+    sayarsa kullanıcı onu bozuk sanıyor ("liste boş ama rozet 3 diyor").
+    Filtre dışında kalan iş `outside_scope` ile ayrıca bildiriliyor, böylece
+    daraltma hiçbir işi sessizce gizlemiyor.
     """
 
-    #: Hiç yanıt almamış açık talepler (Talep Kuyruğu).
+    #: Hiç yanıt almamış açık talepler (Talep Kuyruğu) — seçili yerleşkede.
     unanswered_tickets: int
-    #: Karar bekleyen sipariş önerileri (Sipariş Takip).
+    #: Karar bekleyen sipariş önerileri (Sipariş Takip) — seçili yerleşkede.
     orders_awaiting_action: int
     #: Toplam. Sunucuda toplanıyor ki istemcinin ayrı bir toplama kuralı
     #: olmasın; ileride yeni bir sayaç eklendiğinde arayüz değişmeden dahil olur.
     total: int
+    #: Yetki kapsamında olup seçili yerleşke filtresinin DIŞINDA kalan bekleyen
+    #: iş sayısı. Filtre yokken her zaman 0.
+    outside_scope: int = 0
 
     # Not: "onay bekleyen kullanıcı" sayacı kaldırıldı. Hesaplar artık
     # yalnızca yönetici tarafından açıldığı için bekleyen bir kayıt kuyruğu

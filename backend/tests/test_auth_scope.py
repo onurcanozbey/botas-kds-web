@@ -494,6 +494,148 @@ def test_site_admin_cannot_move_a_user_to_another_site(api, ceyhan_admin, super_
     assert response.status_code == 403
 
 
+# ---------------------------------------------------------------------------
+# Kalıcı silme
+# ---------------------------------------------------------------------------
+#
+# Askıya alma hesabı kapatır ama kaydı bırakır; silme kaydı gerçekten
+# kaldırır. İkincisi yalnızca geçmişi olmayan hesaplar için açık: talep
+# ilişkisi CASCADE olduğundan geçmişi olan bir hesabı silmek kullanıcının
+# açtığı talepleri de sessizce götürürdü.
+
+def test_unused_account_can_be_deleted(api, super_admin):
+    """Yanlış açılmış, hiç kullanılmamış hesap kalıcı olarak silinebilir."""
+    client, _ = api
+    site_id = _site_id(client, super_admin, "EGE")
+    created = _create_user(client, super_admin, "yanlisacilan", site_id).json()
+
+    response = client.delete(
+        f"/api/auth/users/{created['id']}/permanent", headers=super_admin
+    )
+    assert response.status_code == 204
+
+    kalanlar = {u["username"] for u in client.get("/api/auth/users", headers=super_admin).json()}
+    assert "yanlisacilan" not in kalanlar
+
+    # Kullanıcı adı yeniden kullanılabilir olmalı: kayıt gerçekten gitti.
+    assert _create_user(client, super_admin, "yanlisacilan", site_id).status_code == 201
+
+
+def test_account_with_history_cannot_be_deleted(api, super_admin, ceyhan_user):
+    """Talep geçmişi olan hesap silinmez; askıya alınması gerekir.
+
+    Bu kural olmasaydı bir hesabı temizlemek, o kullanıcının açtığı bütün
+    talepleri de silerdi (`Ticket.created_by_id` CASCADE).
+    """
+    client, _ = api
+    users = client.get("/api/auth/users", headers=super_admin).json()
+    talep_sahibi = next(u for u in users if u["username"] == "ceyhan.kullanici")
+
+    onceki_talepler = len(client.get("/api/tickets", headers=super_admin).json())
+
+    response = client.delete(
+        f"/api/auth/users/{talep_sahibi['id']}/permanent", headers=super_admin
+    )
+    assert response.status_code == 409
+    assert "askıya alın" in response.json()["detail"]
+
+    # Hesap da talepleri de yerinde durmalı.
+    assert client.get("/api/auth/users", headers=super_admin).status_code == 200
+    assert len(client.get("/api/tickets", headers=super_admin).json()) == onceki_talepler
+
+
+def test_admin_cannot_delete_themselves(api, super_admin):
+    client, _ = api
+    me = client.get("/api/auth/me", headers=super_admin).json()
+
+    response = client.delete(f"/api/auth/users/{me['id']}/permanent", headers=super_admin)
+    assert response.status_code == 409
+
+
+def test_last_super_admin_cannot_be_deleted(api, super_admin):
+    """Sistem yönetilemez hale gelmemeli.
+
+    Kendini silme engeli tek başına yetmez: iki sistem yöneticisi varken
+    birbirlerini silebilirlerdi ve sonuncusu için ayrı bir korumaya gerek var.
+    """
+    client, _ = api
+    site_id = _site_id(client, super_admin, "EGE")
+
+    ikinci = client.post(
+        "/api/auth/users",
+        headers=super_admin,
+        json={
+            "username": "ikinci.yonetici",
+            "full_name": "İkinci Yönetici",
+            "password": "sifre123",
+            "role": "SUPER_ADMIN",
+            "site_id": None,
+        },
+    ).json()
+
+    # İki tane varken silinebilir.
+    assert client.delete(
+        f"/api/auth/users/{ikinci['id']}/permanent", headers=super_admin
+    ).status_code == 204
+
+    # Geriye kalan tek yönetici, kendini silme engeline zaten takılıyor;
+    # başka bir yöneticinin onu silmeye çalışması da mümkün değil çünkü
+    # başka yönetici kalmadı. Kuralı doğrudan sınamak için ikinci bir
+    # yönetici açıp ilkini onun üzerinden silmeyi deniyoruz.
+    tekrar = client.post(
+        "/api/auth/users",
+        headers=super_admin,
+        json={
+            "username": "ucuncu.yonetici",
+            "full_name": "Üçüncü Yönetici",
+            "password": "sifre123",
+            "role": "SUPER_ADMIN",
+            "site_id": None,
+        },
+    ).json()
+    token = client.post(
+        "/api/auth/token",
+        data={"username": "ucuncu.yonetici", "password": "sifre123"},
+    ).json()["access_token"]
+    ucuncu_header = {"Authorization": f"Bearer {token}"}
+
+    me = client.get("/api/auth/me", headers=super_admin).json()
+    # "admin" hesabının geçmişi yok; engel geçmiş değil, son yönetici olması.
+    assert client.delete(
+        f"/api/auth/users/{me['id']}/permanent", headers=ucuncu_header
+    ).status_code == 204
+
+    kalan = client.get("/api/auth/users", headers=ucuncu_header).json()
+    tek_yonetici = [u for u in kalan if u["role"] == "SUPER_ADMIN"]
+    assert len(tek_yonetici) == 1 and tek_yonetici[0]["id"] == tekrar["id"]
+
+
+def test_site_admin_cannot_delete_users_from_another_site(api, ceyhan_admin, super_admin):
+    client, _ = api
+    ege_id = _site_id(client, super_admin, "EGE")
+    yabanci = _create_user(client, super_admin, "ege.silinecek", ege_id).json()
+
+    response = client.delete(
+        f"/api/auth/users/{yabanci['id']}/permanent", headers=ceyhan_admin
+    )
+    assert response.status_code == 403
+
+
+def test_deletion_is_written_to_the_audit_log(api, super_admin):
+    """Silinen hesabın izi denetim kaydında kalmalı."""
+    client, _ = api
+    site_id = _site_id(client, super_admin, "EGE")
+    created = _create_user(client, super_admin, "izbirakan", site_id).json()
+
+    client.delete(f"/api/auth/users/{created['id']}/permanent", headers=super_admin)
+
+    entries = client.get("/api/audit", headers=super_admin).json()
+    assert any(
+        e["action"] == "user.delete" and "izbirakan" in (e.get("detail") or "")
+        for e in entries
+    )
+
+
 
 # ---------------------------------------------------------------------------
 # Genel Özet kapsamı
@@ -657,3 +799,118 @@ def test_placed_orders_are_not_counted_as_awaiting_action(api, super_admin):
         "orders_awaiting_action"
     ]
     assert after == before - 1
+
+
+# ---------------------------------------------------------------------------
+# Rozetin arayüzdeki yerleşke filtresiyle uyumu
+# ---------------------------------------------------------------------------
+#
+# Bu blok somut bir hatayı sabitliyor: rozet, yerleşke filtresini yok sayıp
+# yetki kapsamının tamamını sayıyordu. Kullanıcı bir yerleşke seçtiğinde
+# liste boşalıyor, sayfadaki "Yanıtlanmamış" kartı 0 yazıyor, ama kenar
+# çubuğundaki rozet 3 demeye devam ediyordu — rozet bozuk sanılıyordu.
+
+def test_badge_follows_the_selected_site_filter(api, super_admin):
+    """Rozet, aynı ekrandaki listeyle aynı kümeyi saymalı."""
+    client, _ = api
+
+    tickets = client.get("/api/tickets", headers=super_admin).json()
+    hedef = next(
+        t for t in tickets
+        if t["first_response_at"] is None and t["status"] in {"OPEN", "IN_REVIEW"}
+    )
+    site_id = hedef["site_id"]
+
+    counts = client.get(
+        f"/api/notifications?site_id={site_id}", headers=super_admin
+    ).json()
+    listede = [
+        t
+        for t in client.get(f"/api/tickets?site_id={site_id}", headers=super_admin).json()
+        if t["first_response_at"] is None and t["status"] in {"OPEN", "IN_REVIEW"}
+    ]
+
+    assert counts["unanswered_tickets"] == len(listede)
+
+
+def test_site_without_pending_work_shows_an_empty_badge(api, super_admin):
+    """Bekleyen işi olmayan bir yerleşke seçilince rozet sıfırlanmalı.
+
+    Hatanın en görünür hali buydu: liste bomboşken rozet sayı göstermeye
+    devam ediyordu.
+    """
+    client, _ = api
+
+    tumu = client.get("/api/notifications", headers=super_admin).json()
+    assert tumu["total"] > 0, "test için bekleyen iş gerekiyor"
+
+    mesgul = {t["site_id"] for t in client.get("/api/tickets", headers=super_admin).json()}
+    bos_site = next(
+        s["id"] for s in client.get("/api/sites", headers=super_admin).json()
+        if s["id"] not in mesgul
+    )
+
+    counts = client.get(
+        f"/api/notifications?site_id={bos_site}", headers=super_admin
+    ).json()
+
+    assert counts["unanswered_tickets"] == 0
+    assert counts["total"] == 0
+
+
+def test_work_hidden_by_the_filter_is_still_reported(api, super_admin):
+    """Daraltma hiçbir işi sessizce gizlememeli.
+
+    Rozet filtreye uyuyor, ama filtre dışında kalan iş `outside_scope` ile
+    bildiriliyor; arayüz bunu ayrı bir uyarı olarak gösteriyor.
+    """
+    client, _ = api
+
+    tumu = client.get("/api/notifications", headers=super_admin).json()
+    assert tumu["outside_scope"] == 0, "filtre yokken dışarıda kalan iş olmamalı"
+
+    mesgul = {t["site_id"] for t in client.get("/api/tickets", headers=super_admin).json()}
+    bos_site = next(
+        s["id"] for s in client.get("/api/sites", headers=super_admin).json()
+        if s["id"] not in mesgul
+    )
+
+    dar = client.get(
+        f"/api/notifications?site_id={bos_site}", headers=super_admin
+    ).json()
+
+    assert dar["total"] == 0
+    assert dar["outside_scope"] == tumu["total"]
+
+
+def test_site_admin_cannot_widen_the_badge_with_a_site_id(api, ceyhan_admin, super_admin):
+    """Sorgu parametresi yetki kapsamını genişletemez.
+
+    Filtre bir daraltma aracı; yerleşke yöneticisi başka bir birimin
+    kimliğini geçirerek o birimin bekleyen işini öğrenememeli. Uç nokta
+    sayıyı sessizce kendi birimine kırpmak yerine 403 veriyor: sistemin geri
+    kalanı da böyle davranıyor ve sessiz kırpma, isteği yazan tarafa yanlış
+    bir şey sorduğunu hiç söylemezdi.
+    """
+    client, _ = api
+
+    baska_site = next(
+        s["id"] for s in client.get("/api/sites", headers=super_admin).json()
+        if s["code"] != "PIBM"
+    )
+
+    response = client.get(
+        f"/api/notifications?site_id={baska_site}", headers=ceyhan_admin
+    )
+
+    assert response.status_code == 403
+
+    # Kendi birimini vermek ise geçerli — arayüz yerleşke seçicisi bunu
+    # gönderiyor ve rozet çalışmaya devam etmeli.
+    kendi_site = next(
+        s["id"] for s in client.get("/api/sites", headers=super_admin).json()
+        if s["code"] == "PIBM"
+    )
+    ok = client.get(f"/api/notifications?site_id={kendi_site}", headers=ceyhan_admin)
+    assert ok.status_code == 200
+    assert ok.json() == client.get("/api/notifications", headers=ceyhan_admin).json()

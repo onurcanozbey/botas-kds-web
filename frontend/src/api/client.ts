@@ -421,6 +421,15 @@ export async function suspendUser(userId: number): Promise<ManagedUser> {
   return data
 }
 
+/**
+ * Hesabı kalıcı olarak siler. Yalnızca hiç geçmişi olmayan hesaplar için
+ * çalışır; talep ya da mesajı olan hesapta sunucu 409 döner ve askıya almaya
+ * yönlendirir (silmek o kayıtları da götürürdü).
+ */
+export async function deleteUser(userId: number): Promise<void> {
+  await http.delete(`/auth/users/${userId}/permanent`)
+}
+
 // --- Kategori ve bölge yönetimi --------------------------------------------
 
 export async function createCategory(
@@ -511,7 +520,11 @@ export async function fetchTicketOptions(): Promise<TicketOptions> {
 
 // --- Bildirim sayaçları ----------------------------------------------------
 
-export async function fetchNotificationCounts(): Promise<NotificationCounts> {
-  const { data } = await http.get<NotificationCounts>('/notifications')
+export async function fetchNotificationCounts(
+  siteId?: number | null,
+): Promise<NotificationCounts> {
+  const { data } = await http.get<NotificationCounts>('/notifications', {
+    params: siteId ? { site_id: siteId } : undefined,
+  })
   return data
 }

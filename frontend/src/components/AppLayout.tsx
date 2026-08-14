@@ -35,6 +35,7 @@ import {
   UserCheck,
 } from 'lucide-react'
 import { useAuthStore } from '../store/useAuthStore'
+import { useCatalogStore } from '../store/useCatalogStore'
 import { useNotificationStore } from '../store/useNotificationStore'
 import type { NotificationCounts } from '../types'
 import { BotasLogo } from './BotasLogo'
@@ -249,6 +250,8 @@ export function Sidebar({
 export function Topbar({ onToggleSidebar }: { onToggleSidebar: () => void }) {
   const location = useLocation()
   const logout = useAuthStore((state) => state.logout)
+  const outsideScope = useNotificationStore((state) => state.counts.outside_scope)
+  const setSelectedSite = useCatalogStore((state) => state.setSelectedSite)
 
   const title = PAGE_TITLES[location.pathname] ?? 'Akıllı Envanter Sistemi'
 
@@ -267,6 +270,21 @@ export function Topbar({ onToggleSidebar }: { onToggleSidebar: () => void }) {
         <h1 className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-900">
           {title}
         </h1>
+
+        {/* Rozetler seçili yerleşkeye göre daraltılıyor. Daraltma yüzünden
+            görünmez kalan bekleyen iş varsa burada bildiriliyor: aksi halde
+            sistem sessizce iş gizlemiş olurdu. Tıklanınca filtre kalkar. */}
+        {outsideScope > 0 && (
+          <button
+            type="button"
+            onClick={() => setSelectedSite(null)}
+            title="Yerleşke filtresini kaldır"
+            className="hidden shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-critical-50 px-2.5 py-1 text-[11px] font-medium text-critical-600 transition-colors hover:bg-critical-100 sm:inline-flex"
+          >
+            <Building2 className="size-3" aria-hidden="true" />
+            Diğer yerleşkelerde {outsideScope} bekleyen iş
+          </button>
+        )}
 
         <SiteSelector compact />
 

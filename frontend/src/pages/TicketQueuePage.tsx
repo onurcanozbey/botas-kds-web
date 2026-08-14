@@ -87,7 +87,7 @@ export function TicketQueuePage() {
   // yanıtladığı talebin hâlâ "bekliyor" göründüğünü görürse sisteme güvenmez.
   const refreshSummary = () => {
     void loadSummary(selectedSiteId)
-    void refreshNotifications()
+    void refreshNotifications(selectedSiteId)
   }
 
   const metrics = [
