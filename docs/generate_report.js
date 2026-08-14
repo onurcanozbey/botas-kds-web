@@ -1,5 +1,5 @@
 /*
- * BOTAŞ IT Donanım Güvenilirliği ve Dinamik Stok Optimizasyonu KDS
+ * BOTAŞ Akıllı Envanter Sistemi
  * Web Sürümü — Proje Raporu (Word) üretim script'i.
  *
  * Önkoşul: figures/ klasörü ve analysis.json hazır olmalı:
@@ -7,7 +7,7 @@
  *     .\venv\Scripts\python.exe ..\docs\generate_figures.py
  *
  * Çalıştırma: npm run report
- * Çıktı: BOTAS_IT_KDS_Web_Surumu_Proje_Raporu.docx
+ * Çıktı: BOTAS_Akilli_Envanter_Sistemi_Proje_Raporu.docx
  *
  * Rapordaki TÜM sayılar analysis.json'dan, yani çalışan API'nin gerçek
  * çıktısından okunur; elle yazılmaz. Böylece rapor ile sistemin ürettiği
@@ -243,7 +243,7 @@ const titleBlock = [
   new Paragraph({
     children: [
       new TextRun({
-        text: "IT Donanım Güvenilirliği ve Dinamik Stok Optimizasyonu Karar Destek Sistemi",
+        text: "Akıllı Envanter Sistemi",
         bold: true, font: FONT, size: 34,
       }),
     ],
@@ -253,8 +253,19 @@ const titleBlock = [
   new Paragraph({
     children: [
       new TextRun({
-        text: "Web Tabanlı Sürüm: FastAPI Hesaplama Motoru ve React Karar Destek Arayüzü",
+        text: "Envanterlerin stok planlaması ve yönetiminin Endüstri Mühendisliği " +
+          "yöntemleriyle gerçekleştirildiği karar destek sistemi",
         font: FONT, size: 24, color: ACCENT,
+      }),
+    ],
+    alignment: AlignmentType.CENTER,
+    spacing: { after: 160 },
+  }),
+  new Paragraph({
+    children: [
+      new TextRun({
+        text: "Web Tabanlı Sürüm: FastAPI Hesaplama Motoru ve React Karar Destek Arayüzü",
+        font: FONT, size: 21, color: MUTED,
       }),
     ],
     alignment: AlignmentType.CENTER,
@@ -296,9 +307,18 @@ const section1 = [
       "değişir ve çoğu bileşende artar.",
   ),
   p(
-    "Bu projenin amacı, donanımların yaşına bağlı arıza olasılığını istatistiksel olarak modelleyen " +
-      "ve bu dinamik talep tahminini toplam maliyeti minimize eden bir stok politikasına dönüştüren " +
-      "bir Karar Destek Sistemi (KDS) geliştirmektir.",
+    "BOTAŞ Akıllı Envanter Sistemi, kurum bünyesindeki envanterlerin stok planlaması ve " +
+      "yönetiminin gerçekleştirildiği, Endüstri Mühendisliği yöntemlerinin kullanıldığı bir " +
+      "Karar Destek Sistemidir (KDS). Donanımların yaşına bağlı arıza olasılığını istatistiksel " +
+      "olarak modeller ve bu dinamik talep tahminini toplam maliyeti minimize eden bir stok " +
+      "politikasına dönüştürür.",
+  ),
+  p(
+    "Sistemden beklenen çıktı, kalem başına optimum stok planıdır: ekonomik sipariş miktarı " +
+      "(EOQ), güvenlik stoku, yeniden sipariş noktası ve Min-Max seviyeleri. Bu değerler, " +
+      "kalemin kategorisine atanan hesaplama motoru tarafından üretilir ve doğrudan bir " +
+      "sipariş önerisine bağlanır — rapor boyunca sunulan sayısal sonuçların tamamı bu " +
+      "çıktının çalışan sistemden okunmuş halidir.",
   ),
   h2("1.1 Önceki Sürüm ve Yeniden Yazım Gerekçesi"),
   p(
@@ -1383,9 +1403,9 @@ const section7 = [
 // Belgeyi kur
 // ---------------------------------------------------------------------------
 const doc = new Document({
-  creator: "BOTAŞ IT Stajı — KDS Projesi",
-  title: "IT Donanım Güvenilirliği ve Dinamik Stok Optimizasyonu KDS — Web Sürümü",
-  description: "Weibull + EOQ tabanlı karar destek sisteminin web mimarisine taşınmış sürümünün proje raporu",
+  creator: "BOTAŞ IT Stajı — Akıllı Envanter Sistemi",
+  title: "BOTAŞ Akıllı Envanter Sistemi — Web Sürümü",
+  description: "BOTAŞ bünyesindeki envanterlerin stok planlaması ve yönetiminin Endüstri Mühendisliği yöntemleriyle gerçekleştirildiği karar destek sisteminin proje raporu",
   numbering: {
     config: [
       {
@@ -1441,7 +1461,7 @@ const doc = new Document({
   ],
 });
 
-const outPath = path.join(__dirname, "BOTAS_IT_KDS_Web_Surumu_Proje_Raporu.docx");
+const outPath = path.join(__dirname, "BOTAS_Akilli_Envanter_Sistemi_Proje_Raporu.docx");
 Packer.toBuffer(doc).then((buffer) => {
   fs.writeFileSync(outPath, buffer);
   console.log("Rapor olusturuldu ->", outPath);

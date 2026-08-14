@@ -1,4 +1,4 @@
-# BOTAŞ IT KDS — Proje Bağlam Özeti
+# BOTAŞ Akıllı Envanter Sistemi — Proje Bağlam Özeti
 
 > Bu dosya, projeyi bilmeyen birine (veya bir yapay zekâ sohbetine) tek seferde
 > bağlam aktarmak için yazılmıştır. Projenin ne olduğunu, nasıl kurgulandığını,
@@ -8,7 +8,13 @@
 
 ## 1. Proje Nedir?
 
-**IT Donanım Güvenilirliği ve Dinamik Stok Optimizasyonu Karar Destek Sistemi (KDS).**
+**BOTAŞ Akıllı Envanter Sistemi.**
+
+BOTAŞ bünyesindeki envanterlerin stok planlaması ve yönetiminin gerçekleştirildiği,
+Endüstri Mühendisliği yöntemlerinin kullanıldığı bir karar destek sistemidir (KDS).
+
+**Bizden beklenen çıktı:** sistemin **optimum stok planlama çıktısını** vermesi —
+kalem başına EOQ, güvenlik stoku, yeniden sipariş noktası ve Min-Max seviyeleri.
 
 Marmara Üniversitesi Endüstri Mühendisliği 3. sınıf öğrencisinin BOTAŞ Bilgi
 Teknolojileri stajı kapsamında geliştirdiği bir Kavram Kanıtı (Proof of Concept).
@@ -73,7 +79,7 @@ bağımsız kullanılamıyordu.
 korundu**; değişen mimari ve sunum katmanı.
 
 İlk sürümün raporu `staj/BOTAS_IT_KDS_Proje_Raporu.docx` olarak duruyor.
-Yeni sürümün raporu: `botas-kds-web/docs/BOTAS_IT_KDS_Web_Surumu_Proje_Raporu.docx`.
+Yeni sürümün raporu: `botas-kds-web/docs/BOTAS_Akilli_Envanter_Sistemi_Proje_Raporu.docx`.
 
 ---
 

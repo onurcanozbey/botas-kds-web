@@ -189,9 +189,9 @@ export function Sidebar({
           <BotasLogo className="size-7 text-brand-600" title="BOTAŞ" />
         </div>
         <div className="min-w-0">
-          <p className="text-sm font-semibold text-white">BOTAŞ KDS</p>
+          <p className="text-sm font-semibold text-white">BOTAŞ</p>
           <p className="truncate text-[11px] text-brand-200">
-            Stok Optimizasyonu
+            Akıllı Envanter Sistemi
           </p>
         </div>
       </div>
@@ -250,7 +250,7 @@ export function Topbar({ onToggleSidebar }: { onToggleSidebar: () => void }) {
   const location = useLocation()
   const logout = useAuthStore((state) => state.logout)
 
-  const title = PAGE_TITLES[location.pathname] ?? 'Karar Destek Sistemi'
+  const title = PAGE_TITLES[location.pathname] ?? 'Akıllı Envanter Sistemi'
 
   return (
     <header className="sticky top-0 z-30 border-b border-slate-200 bg-white">

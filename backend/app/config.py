@@ -17,7 +17,7 @@ class Settings(BaseSettings):
         env_file=".env", env_file_encoding="utf-8", extra="ignore"
     )
 
-    app_name: str = "BOTAŞ IT KDS API"
+    app_name: str = "BOTAŞ Akıllı Envanter Sistemi API"
     version: str = "2.0.0"
     debug: bool = True
 

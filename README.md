@@ -1,7 +1,12 @@
-# BOTAŞ IT — Donanım Güvenilirliği ve Dinamik Stok Optimizasyonu KDS
+# BOTAŞ Akıllı Envanter Sistemi
 
-Weibull güvenilirlik modeli ile dinamik talep tahmini yapan ve bu tahmini EOQ /
-Güvenlik Stoku / Yeniden Sipariş Noktası hesabına besleyen **Karar Destek Sistemi**.
+BOTAŞ bünyesindeki envanterlerin stok planlaması ve yönetiminin gerçekleştirildiği,
+**Endüstri Mühendisliği yöntemlerinin** kullanıldığı bir karar destek sistemidir.
+
+**Beklenen çıktı:** sistemin kalem başına **optimum stok planını** üretmesi — ekonomik
+sipariş miktarı (EOQ), güvenlik stoku, yeniden sipariş noktası ve Min-Max seviyeleri.
+Talep tahmini, kategoriye göre Weibull güvenilirlik modelinden ya da geçmiş tüketim
+serisinden türetilir.
 
 Marmara Üniversitesi Endüstri Mühendisliği — BOTAŞ IT stajı kapsamında hazırlanmış
 Kavram Kanıtı (Proof of Concept).

@@ -84,11 +84,11 @@ export function LoginPage() {
               BOTAŞ
             </p>
             <h1 className="mt-1 text-lg leading-snug font-semibold text-white">
-              Donanım Güvenilirliği ve
-              <br />
-              Dinamik Stok Optimizasyonu
+              Akıllı Envanter Sistemi
             </h1>
-            <p className="mt-1.5 text-sm text-brand-100">Karar Destek Sistemi</p>
+            <p className="mt-1.5 text-sm text-brand-100">
+              Stok planlama ve envanter yönetimi
+            </p>
           </div>
         </div>
 

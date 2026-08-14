@@ -1,6 +1,6 @@
 """
-BOTAŞ IT Donanım Güvenilirliği ve Dinamik Stok Optimizasyonu — KDS API
-========================================================================
+BOTAŞ Akıllı Envanter Sistemi — API
+====================================
 
 FastAPI uygulama giriş noktası.
 
@@ -51,9 +51,13 @@ app = FastAPI(
     version=settings.version,
     lifespan=lifespan,
     description=(
-        "Weibull güvenilirlik modeli ile dinamik talep tahmini yapan ve bu "
-        "tahmini EOQ / Güvenlik Stoku / Yeniden Sipariş Noktası hesabına "
-        "besleyen Karar Destek Sistemi hesaplama motoru.\n\n"
+        "BOTAŞ bünyesindeki envanterlerin stok planlaması ve yönetiminin "
+        "gerçekleştirildiği, Endüstri Mühendisliği yöntemlerinin kullanıldığı "
+        "sistemin hesaplama motoru.\n\n"
+        "Ürettiği çıktı, kalem başına **optimum stok planıdır**: ekonomik "
+        "sipariş miktarı (EOQ), güvenlik stoku, yeniden sipariş noktası ve "
+        "Min-Max seviyeleri. Talep tahmini kategoriye göre Weibull "
+        "güvenilirlik modelinden ya da zaman serisinden türetilir.\n\n"
         "**Not:** Tüm örnek veriler sentetiktir; gerçek BOTAŞ ekipman verisini "
         "temsil etmez (KVKK ve bilgi güvenliği politikaları gereği)."
     ),

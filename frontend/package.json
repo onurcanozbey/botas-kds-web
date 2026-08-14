@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "BOTAŞ IT Donanım Güvenilirliği ve Dinamik Stok Optimizasyonu KDS - React arayüzü",
+  "description": "BOTAŞ Akıllı Envanter Sistemi - React arayüzü",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
