@@ -65,10 +65,15 @@ class Site(Base):
     """Organizasyon birimi (yerleşke). Stok, sipariş, olay ve talepler
     yerleşke bazlıdır.
 
-    Hiyerarşiktir: terminaller bağlı oldukları bölge müdürlüğünü `parent_id`
-    ile gösterir. Bu, hem arayüzdeki ağaç görünümü hem de ileride "bölge
-    müdürü alt birimlerini de görsün" gibi bir yetki kuralı için gerekli
-    yapıyı sağlar.
+    **Düz bir listedir, ağaç değil.** Bir dönem birimler `parent_id` ile
+    birbirine bağlanıyordu (Dörtyol Terminali → Petrol İşl. Bölge Md.).
+    Kaldırıldı: yetki kapsamı zaten tek bir birimle sınırlı çalışıyor —
+    "üst birim yöneticisi alt birimleri de görsün" diye bir kural yok — ve
+    hiyerarşi yalnızca gösterimde bir girinti üretiyordu. Karşılığında
+    döngü denetimi, derinlik hesabı ve iki geçişli seed yükü getiriyordu.
+
+    Birimler yine gruplanır ama gruplama TÜRDEN türetilir
+    (`core/enums.py::group_for_site_type`), kayıtlar arası bir bağdan değil.
     """
 
     __tablename__ = "sites"
@@ -80,17 +85,11 @@ class Site(Base):
         String(24), default=SiteType.ISLETME_MUDURLUGU.value, index=True
     )
 
-    #: Bağlı olduğu üst birim (ör. Dörtyol Terminali → Petrol İşl. Bölge Md.).
-    parent_id: Mapped[int | None] = mapped_column(
-        ForeignKey("sites.id", ondelete="SET NULL"), default=None, index=True
-    )
-
     city: Mapped[str | None] = mapped_column(String(60), default=None)
     district: Mapped[str | None] = mapped_column(String(60), default=None)
     description: Mapped[str | None] = mapped_column(String(255), default=None)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 
-    parent: Mapped["Site | None"] = relationship(remote_side="Site.id", backref="children")
     inventory: Mapped[list["InventorySnapshot"]] = relationship(back_populates="site")
     orders: Mapped[list["Order"]] = relationship(back_populates="site")
 

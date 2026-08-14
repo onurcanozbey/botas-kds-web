@@ -170,11 +170,11 @@ Yerleşkeler gerçek BOTAŞ birim yapısını **üç bölüm** halinde modeller 
 ```
 1. Genel Müdürlük ve Merkez Birimler
    BOTAŞ Genel Müdürlüğü (Bilkent / Ankara)
-   └── Doğal Gaz İletim ve Piyasa İşlemleri Daire Başkanlığı (Yapracık / Ankara)
+   Doğal Gaz İletim ve Piyasa İşlemleri Daire Başkanlığı (Yapracık / Ankara)
 
 2. Bölge ve İşletme Müdürlükleri
    Petrol İşletmeleri Bölge Müdürlüğü (Ceyhan / Adana)
-   └── Dörtyol Terminali (Dörtyol / Hatay)
+   Dörtyol Terminali (Dörtyol / Hatay)
    LNG İşletme Müdürlüğü (Marmaraereğlisi / Tekirdağ)
    Doğal Gaz İletim I–IV. Bölge Müdürlükleri
      (Yapracık/Ankara · Pendik/İstanbul · Kocasinan/Kayseri · Erzurum)
@@ -184,8 +184,8 @@ Yerleşkeler gerçek BOTAŞ birim yapısını **üç bölüm** halinde modeller 
 3. Bağlı Ortaklıklar, İştirakler ve Proje Birimleri
    BOTAŞ International A.Ş. Genel Müdürlüğü (Gölbaşı / Ankara)
    Turkish Petroleum International A.Ş. (Gölbaşı / Ankara)
-   ├── TPIC Ankara Merkez Ofisi (Gölbaşı / Ankara)
-   └── TPIC İstanbul Ofisi (Yeşilköy / İstanbul)
+   TPIC Ankara Merkez Ofisi (Gölbaşı / Ankara)
+   TPIC İstanbul Ofisi (Yeşilköy / İstanbul)
    TANAP Kamulaştırma Direktörlüğü (Çankaya / Ankara)
 ```
 
@@ -195,8 +195,20 @@ Birimi → 3). Ayrı bir alan olarak saklanmaz — aksi halde bir birim "İşlet
 Müdürlüğü" tipinde olup yanlışlıkla üçüncü bölüme yazılabilir ve iki alan
 birbiriyle çelişirdi.
 
+**Birim listesi düzdür, ağaç değil.** Bir dönem birimler `parent_id` ile
+birbirine bağlanıyordu (Dörtyol Terminali → Petrol İşletmeleri Bölge Md.).
+Kaldırıldı: yetki kapsamı zaten tek birimle çalışıyor — "üst birim yöneticisi
+alt birimleri de görsün" diye bir kural yok — ve hiyerarşi yalnızca
+gösterimde bir girinti üretirken karşılığında döngü denetimi, derinlik
+hesabı ve iki geçişli seed yükü getiriyordu. Gruplama için tip yeterli.
+
 Her birim yalnızca kendi tipine uygun kategorileri stoklar; bir daire
 başkanlığında koruyucu ekipman, bir ofiste kaynak elektrodu bulunmaz.
+
+**Silme yok, pasifleştirme var.** Kapatılan birim yönetim ekranında "Pasif"
+olarak görünmeye devam eder ve tek tıkla geri açılabilir; yerleşke
+seçicisinde ise görünmez. Kullanıcısı olan bir birim kapatılamaz — o
+kullanıcılar erişemedikleri bir kapsama hapsolurdu.
 
 ### Rol matrisi
 
@@ -443,7 +455,7 @@ backend/app/
 ├── security.py             bcrypt şifre hash'leme + JWT
 ├── api/
 │   ├── deps.py             get_db / get_current_user / rol + yerleşke kapsamı
-│   ├── site_view.py        Bölge hiyerarşisi dönüşümü (ortak kod)
+│   ├── site_view.py        Bölge listesi dönüşümü ve grup sıralaması
 │   ├── routes.py           v1 CSV akışı
 │   ├── routes_auth.py      Giriş, profil ve kullanıcı yönetimi
 │   ├── routes_catalog.py   Ürün/kategori/bölge CRUD ve parametreler

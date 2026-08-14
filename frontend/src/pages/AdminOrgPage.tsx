@@ -29,7 +29,6 @@ import {
   updateParameters,
   updateSite,
 } from '../api/client'
-import { SiteSelectField } from '../components/SiteSelectField'
 import { Card, EmptyState, ErrorBanner, Spinner } from '../components/ui'
 import { POLICY_BADGE } from '../lib/labels'
 import { useCatalogStore } from '../store/useCatalogStore'
@@ -129,7 +128,6 @@ interface SiteForm {
   code: string
   name: string
   site_type: SiteType
-  parent_id: number | null
   city: string
   district: string
 }
@@ -138,7 +136,6 @@ const EMPTY_SITE: SiteForm = {
   code: '',
   name: '',
   site_type: 'ISLETME_MUDURLUGU',
-  parent_id: null,
   city: '',
   district: '',
 }
@@ -169,7 +166,7 @@ export function AdminOrgPage() {
       // yeniden açmaya devam edebilmeli.
       const [categoryList, siteList] = await Promise.all([
         fetchCategories(true),
-        fetchSites(),
+        fetchSites(true),
       ])
       setCategories(categoryList)
       setSites(siteList)
@@ -238,7 +235,6 @@ export function AdminOrgPage() {
         code: siteForm.code.trim().toUpperCase(),
         name: siteForm.name.trim(),
         site_type: siteForm.site_type,
-        parent_id: siteForm.parent_id,
         city: siteForm.city.trim() || null,
         district: siteForm.district.trim() || null,
       })
@@ -651,21 +647,6 @@ export function AdminOrgPage() {
                 </p>
               </div>
 
-              <div>
-                <label
-                  htmlFor="s-parent"
-                  className="mb-1 block text-sm font-medium text-slate-700"
-                >
-                  Bağlı olduğu üst birim
-                </label>
-                <SiteSelectField
-                  id="s-parent"
-                  sites={sites}
-                  value={siteForm.parent_id}
-                  onChange={(parentId) => setSiteForm({ ...siteForm, parent_id: parentId })}
-                  allOptionLabel="Üst birim yok (kök)"
-                />
-              </div>
 
               <div>
                 <label
@@ -718,8 +699,8 @@ export function AdminOrgPage() {
                 <tr className="border-b border-slate-200 text-left text-xs text-slate-500">
                   <th className="px-3 py-2 font-medium">Birim</th>
                   <th className="px-3 py-2 font-medium">Tip</th>
-                  <th className="px-3 py-2 font-medium">Üst birim</th>
                   <th className="px-3 py-2 font-medium">Konum</th>
+                  <th className="px-3 py-2 font-medium">Durum</th>
                   <th className="px-3 py-2 font-medium">İşlem</th>
                 </tr>
               </thead>
@@ -739,45 +720,58 @@ export function AdminOrgPage() {
                         </td>
                       </tr>
                     )}
-                  <tr className="hover:bg-slate-50">
+                  {/* Pasif birim soluk gösterilir: listede duruyor ama
+                      seçicilerde görünmediği açık olmalı. */}
+                  <tr className={site.is_active ? 'hover:bg-slate-50' : 'bg-slate-50/60'}>
                     <td className="px-3 py-2">
-                      {/* Girinti hiyerarşiyi görünür kılar; `depth` sunucudan
-                          geliyor, istemcide yeniden hesaplanmıyor. */}
                       <p
-                        className="font-medium text-slate-900"
-                        style={{ paddingLeft: `${site.depth * 1.25}rem` }}
+                        className={`font-medium ${
+                          site.is_active ? 'text-slate-900' : 'text-slate-500'
+                        }`}
                       >
-                        {site.depth > 0 && (
-                          <span className="mr-1 text-slate-300">└</span>
-                        )}
                         {site.name}
                       </p>
-                      <p
-                        className="font-mono text-xs text-slate-400"
-                        style={{ paddingLeft: `${site.depth * 1.25}rem` }}
-                      >
-                        {site.code}
-                      </p>
+                      <p className="font-mono text-xs text-slate-400">{site.code}</p>
                     </td>
                     <td className="px-3 py-2 text-xs text-slate-600">
                       {site.site_type_label}
                     </td>
                     <td className="px-3 py-2 text-xs text-slate-600">
-                      {site.parent_name ?? '—'}
-                    </td>
-                    <td className="px-3 py-2 text-xs text-slate-600">
                       {site.location || '—'}
                     </td>
                     <td className="px-3 py-2">
-                      <button
-                        type="button"
-                        disabled={pending}
-                        onClick={() => void toggleSite(site)}
-                        title="Pasifleştir"
-                        className="btn-secondary px-2 py-1 text-xs"
+                      <span
+                        className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                          site.is_active
+                            ? 'bg-healthy-50 text-healthy-700 ring-1 ring-healthy-200'
+                            : 'bg-slate-100 text-slate-500 ring-1 ring-slate-200'
+                        }`}
                       >
-                        <Power className="size-3" aria-hidden="true" />
-                      </button>
+                        {site.is_active ? 'Etkin' : 'Pasif'}
+                      </span>
+                    </td>
+                    <td className="px-3 py-2">
+                      {site.is_active ? (
+                        <button
+                          type="button"
+                          disabled={pending}
+                          onClick={() => void toggleSite(site)}
+                          title="Pasifleştir"
+                          className="btn-secondary px-2 py-1 text-xs"
+                        >
+                          <Power className="size-3" aria-hidden="true" />
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={pending}
+                          onClick={() => void toggleSite(site)}
+                          className="btn-secondary px-2 py-1 text-xs whitespace-nowrap"
+                        >
+                          <Power className="size-3" aria-hidden="true" />
+                          Etkinleştir
+                        </button>
+                      )}
                     </td>
                   </tr>
                   </Fragment>

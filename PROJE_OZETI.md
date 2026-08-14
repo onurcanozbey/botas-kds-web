@@ -30,7 +30,7 @@ Sistem daha sonra **yedi envanter kategorisine** genişletildi. Her kategori ken
 matematiğiyle hesaplanır (bkz. bölüm 5): arızalanan donanım Weibull+EOQ ile,
 bozulabilir gıda Newsvendor+FEFO ile, hayati koruyucu ekipman Min-Max ile, proje
 bazlı inşaat malzemesi MRP ile. Ayrıca kalıcı bir veri katmanı, BOTAŞ'ın gerçek
-**23 biriminden** oluşan hiyerarşik yerleşke yapısı, dört rollü yetkilendirme ve
+**23 biriminden** oluşan yerleşke yapısı, dört rollü yetkilendirme ve
 bir sipariş iş akışı eklendi.
 
 Sonraki aşamada sisteme **sahadan girdi** yolu açıldı: kullanıcılar kendi birimleri
@@ -58,7 +58,7 @@ Proje **iki kez** teslim edildi:
 |---|---|---|---|---|
 | Teknoloji | Tek dosyalık **Streamlit** | **FastAPI + React** | + **SQLAlchemy/SQLite**, JWT | + talep akışı, yönetim panelleri |
 | Kapsam | Tek kategori (IT donanımı) | Tek kategori | **7 kategori, 5 motor** | 7 kategori, 5 motor |
-| Yerleşke | — | — | 3 (temsilî) | **18** (gerçek BOTAŞ birimleri) |
+| Yerleşke | — | — | 3 (temsilî) | **23** (gerçek BOTAŞ birimleri, üç bölüm) |
 | Rol | — | — | 2 (yönetici / görüntüleyici) | **4** (+ yerleşke yöneticisi, saha kullanıcısı) |
 | Kalıcılık | Yok | Yok | **Var** (11 tablo) | Var (**13 tablo**) |
 | Test | 8 | 36 | 178 | **296** |
@@ -269,10 +269,10 @@ staj/
 `inventory_snapshots` · `demand_observations` · `failure_records` · `orders` ·
 `stockout_events` · `audit_log` · `tickets` · `ticket_messages`
 
-`sites` kendine yabancı anahtar taşır (`parent_id`) ve üç seviyeli birim
-hiyerarşisini modeller: Genel Müdürlük → Bölge Müdürlüğü → İşletme
-Müdürlüğü/Terminal. `users.site_id` kullanıcıyı bir birime bağlar; kapsam denetimi
-bu alandan türer.
+`sites` düz bir listedir — kayıtlar birbirine bağlanmaz. Kurum şemasındaki üç
+bölüm (merkez / saha / ortaklıklar) birimin TÜRÜNDEN türetilir
+(`core/enums.py::group_for_site_type`). `users.site_id` kullanıcıyı bir birime
+bağlar; kapsam denetimi bu alandan türer.
 
 **Önemli şema kararı:** Sahadaki *kurulu cihazlar* (`fleet_cohorts` — Weibull
 talebinin girdisi) ile depodaki *yedek stok* (`inventory_snapshots` — ROP

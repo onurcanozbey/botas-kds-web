@@ -389,16 +389,12 @@ class SiteOut(BaseModel):
     name: str
     site_type: str
     site_type_label: str
-    parent_id: int | None
-    parent_name: str | None
     city: str | None
     district: str | None
     #: "Ceyhan / Adana" biçiminde konum etiketi.
     location: str
     description: str | None
     is_active: bool
-    #: Hiyerarşideki derinlik (0 = üst birim). Arayüz girintileme için kullanır.
-    depth: int = 0
     #: Kurum şemasındaki üst düzey grup. Birim TÜRÜNDEN türetilir, ayrıca
     #: saklanmaz; iki alanın birbiriyle çelişmesi mümkün olmasın diye.
     org_group: str = "SAHA"
@@ -430,7 +426,6 @@ class SiteCreate(BaseModel):
     )
     name: str = Field(..., min_length=3, max_length=160)
     site_type: SiteTypeLiteral
-    parent_id: int | None = Field(None, gt=0, description="Bağlı olduğu üst birim")
     city: str | None = Field(None, max_length=60)
     district: str | None = Field(None, max_length=60)
     description: str | None = Field(None, max_length=300)
@@ -439,7 +434,6 @@ class SiteCreate(BaseModel):
 class SiteUpdate(BaseModel):
     name: str | None = Field(None, min_length=3, max_length=160)
     site_type: SiteTypeLiteral | None = None
-    parent_id: int | None = Field(None, ge=0, description="0 = üst birimi kaldır")
     city: str | None = Field(None, max_length=60)
     district: str | None = Field(None, max_length=60)
     description: str | None = Field(None, max_length=300)

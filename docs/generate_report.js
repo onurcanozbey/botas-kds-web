@@ -586,8 +586,8 @@ const section4 = [
       ],
       [
         "Bölgeler",
-        "Birim ekle/listele; üst birim, tip ve konum ata",
-        "Üst birim döngüsü reddedilir; kullanıcısı olan birim kapatılamaz",
+        "Birim ekle/listele; tip ve konum ata, pasifleştir veya geri aç",
+        "Kullanıcısı olan birim kapatılamaz; kapatılan birim listede kalır ve geri açılabilir",
       ],
       [
         "Kullanıcılar",
@@ -612,6 +612,15 @@ const section4 = [
     "Kategori eklerken motor seçimi zorunlu tutuluyor. İsteğe bağlı bırakılsaydı " +
       "seçim yapılmayan kategori sessizce Weibull+EOQ varsayılanına düşer, kullanıcı " +
       "da malzemesinin yanlış bir modelle yönetildiğini fark etmezdi.",
+  ),
+  rich(
+    "Dört panelin ortak kuralı: ",
+    ["silme yok, pasifleştirme var", true],
+    ". Ürün, kategori, bölge ve kullanıcı kayıtlarına sipariş, talep ve denetim izi " +
+      "referans verir; fiziksel silme bu geçmişi sahipsiz bırakırdı. Pasifleştirilen " +
+      "tanım yönetim ekranında görünmeye devam eder ve tek tıkla geri açılabilir — " +
+      "seçicilerde ise görünmez. Listeden tamamen kaybolsaydı geri açmanın hiçbir " +
+      "yolu kalmazdı.",
   ),
   new Paragraph({ children: [new PageBreak()] }),
   h2("4.6 Görsel Dil"),
@@ -969,11 +978,11 @@ const section5b = [
     "Yerleşkeler BOTAŞ'ın gerçek birim yapısını modeller. Toplam 23 birim, kurum "
       + "şemasındaki üç bölüm altında toplanır: (1) Genel Müdürlük ve merkez birimler, "
       + "(2) bölge ve işletme müdürlükleri, (3) bağlı ortaklıklar, iştirakler ve proje "
-      + "birimleri. Birimler kendi üst birimlerine bağlanır — Dörtyol Terminali Petrol "
-      + "İşletmeleri Bölge Müdürlüğü'ne, TPIC'in Ankara ve İstanbul ofisleri TPIC'e. "
-      + "Hiyerarşi yalnızca sunum amaçlı değildir: arayüzdeki birim seçicisi bağlılığı "
-      + "girintiyle gösterir ve yönetici hesap açarken kullanıcının birimini bu ağaç "
-      + "içinden seçer.",
+      + "birimleri. Liste düzdür: birimler birbirine bağlanmaz, gruplama birimin "
+      + "TÜRÜNDEN türetilir. Bir ara sürümde birimler üst birimlerine bağlanıyordu; "
+      + "kaldırıldı, çünkü yetki kapsamı zaten tek birimle çalışıyor ve hiyerarşi "
+      + "yalnızca gösterimde bir girinti üretirken karşılığında döngü denetimi ile "
+      + "derinlik hesabı yükü getiriyordu.",
   ),
   p(
     "Bölüm, birimin TİPİNDEN türetilir; ayrı bir alan olarak saklanmaz. Aksi halde bir "
@@ -1251,7 +1260,7 @@ const section6 = [
       ["Yeniden kullanım", "Motor yalnızca arayüzden çağrılabilir", "Motor herhangi bir istemciye API olarak açık"],
       ["Kalıcılık", "Yok — her çalıştırma sıfırdan", "SQLite; katalog, stok, sipariş, denetim izi"],
       ["Kapsam", "Tek kategori (IT donanımı)", "Yedi kategori, beş hesaplama motoru"],
-      ["Yerleşke", "Tek, örtük", "18 BOTAŞ birimi; üç seviyeli hiyerarşi, filtre + birleşik özet"],
+      ["Yerleşke", "Tek, örtük", "23 BOTAŞ birimi; kurum şemasının üç bölümü, filtre + birleşik özet"],
       ["Yetki", "Yok", "JWT; dört rol, yerleşke bazlı kapsam denetimi"],
       ["Kullanıcı yönetimi", "Yok", "Yönetici paneli: hesap açma, rol/birim atama, şifre sıfırlama"],
       ["Referans veriler", "Kodda sabit", "Ürün, kategori ve bölge arayüzden yönetilir"],

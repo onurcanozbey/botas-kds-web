@@ -260,18 +260,9 @@ def test_admin_can_add_a_site(api, admin):
     body = response.json()
     assert body["code"] == "DGI5"
     assert body["location"] == "Merkez / Sivas"
-    assert body["depth"] == 0
+    assert body["org_group"] == "SAHA"
 
     assert len(api.get("/api/sites", headers=admin).json()) == 24
-
-
-def test_child_site_reports_its_depth(api, admin):
-    parent = api.get("/api/sites", headers=admin).json()
-    pibm = next(s for s in parent if s["code"] == "PIBM")
-
-    created = _new_site(api, admin, code="YENITERM", parent_id=pibm["id"]).json()
-    assert created["parent_id"] == pibm["id"]
-    assert created["depth"] == 1
 
 
 def test_duplicate_site_code_is_rejected(api, admin):
@@ -281,29 +272,6 @@ def test_duplicate_site_code_is_rejected(api, admin):
 
 def test_only_super_admin_can_add_sites(api, site_admin):
     assert _new_site(api, site_admin).status_code == 403
-
-
-def test_site_cannot_become_its_own_ancestor(api, admin):
-    """Döngü, hiyerarşi derinliği hesabını sonsuz döngüye sokardı."""
-    sites = api.get("/api/sites", headers=admin).json()
-    pibm = next(s for s in sites if s["code"] == "PIBM")
-    dortyol = next(s for s in sites if s["code"] == "DORTYOL")
-
-    # Dörtyol zaten PIBM'in altında; PIBM'i Dörtyol'un altına almak döngü yapar.
-    response = api.patch(
-        f"/api/sites/{pibm['id']}", headers=admin, json={"parent_id": dortyol["id"]}
-    )
-    assert response.status_code == 422
-
-
-def test_site_cannot_be_its_own_parent(api, admin):
-    sites = api.get("/api/sites", headers=admin).json()
-    target = sites[0]
-
-    response = api.patch(
-        f"/api/sites/{target['id']}", headers=admin, json={"parent_id": target["id"]}
-    )
-    assert response.status_code == 422
 
 
 def test_site_with_active_users_cannot_be_deactivated(api, admin):
@@ -327,6 +295,41 @@ def test_empty_site_can_be_deactivated(api, admin):
 
     codes = {s["code"] for s in api.get("/api/sites", headers=admin).json()}
     assert "DGI5" not in codes
+
+
+def test_deactivated_site_stays_visible_with_include_inactive(api, admin):
+    """Pasifleştirilen birim yönetim ekranından kaybolmamalı.
+
+    Varsayılan liste yalnızca etkinleri döndürüyor — yerleşke seçicisi
+    kapatılmış bir birime filtre uygulayamamalı. Ama yönetim ekranı pasifi
+    de görmeli; aksi halde kapatılan birimi geri açmanın hiçbir yolu kalmaz.
+    """
+    created = _new_site(api, admin).json()
+    api.patch(f"/api/sites/{created['id']}", headers=admin, json={"is_active": False})
+
+    visible = {s["code"] for s in api.get("/api/sites", headers=admin).json()}
+    assert "DGI5" not in visible
+
+    everything = {
+        s["code"]: s
+        for s in api.get("/api/sites?include_inactive=true", headers=admin).json()
+    }
+    assert "DGI5" in everything
+    assert everything["DGI5"]["is_active"] is False
+
+
+def test_deactivated_site_can_be_reactivated(api, admin):
+    created = _new_site(api, admin).json()
+    api.patch(f"/api/sites/{created['id']}", headers=admin, json={"is_active": False})
+
+    response = api.patch(
+        f"/api/sites/{created['id']}", headers=admin, json={"is_active": True}
+    )
+    assert response.status_code == 200
+    assert response.json()["is_active"] is True
+
+    codes = {s["code"] for s in api.get("/api/sites", headers=admin).json()}
+    assert "DGI5" in codes
 
 
 def test_site_can_be_renamed_and_relocated(api, admin):
@@ -409,28 +412,6 @@ def test_sites_are_returned_in_org_chart_order(api, admin):
     assert first_seen == ["MERKEZ", "SAHA", "ORTAKLIK"]
     # Her grup bitişik bir blok halinde olmalı (araya başka grup girmemeli).
     assert len(first_seen) == len({*groups})
-
-
-def test_child_units_follow_their_parent(api, admin):
-    """Alt birim, üstünün hemen ardından gelmeli — girinti anlamlı olsun."""
-    sites = api.get("/api/sites", headers=admin).json()
-    codes = [s["code"] for s in sites]
-
-    assert codes.index("DORTYOL") == codes.index("PIBM") + 1
-    assert codes.index("DGIPI") == codes.index("GM") + 1
-    # TPIC'in iki ofisi ardışık gelmeli.
-    assert codes.index("TPIC_ANK") == codes.index("TPIC") + 1
-    assert codes.index("TPIC_IST") == codes.index("TPIC") + 2
-
-
-def test_tpic_offices_are_nested_under_tpic(api, admin):
-    sites = api.get("/api/sites", headers=admin).json()
-    by_code = {s["code"]: s for s in sites}
-
-    assert by_code["TPIC_ANK"]["parent_id"] == by_code["TPIC"]["id"]
-    assert by_code["TPIC_ANK"]["depth"] == 1
-    assert by_code["TPIC_IST"]["depth"] == 1
-    assert by_code["TPIC"]["depth"] == 0
 
 
 def test_partnership_units_do_not_stock_field_materials(api, admin):

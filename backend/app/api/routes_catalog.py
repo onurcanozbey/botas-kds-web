@@ -84,9 +84,18 @@ def _to_parameter_out(parameters) -> CategoryParameterOut:
 # ---------------------------------------------------------------------------
 
 @router.get("/sites", response_model=list[SiteOut])
-async def list_sites(session: DbSession, _user: CurrentUser) -> list[SiteOut]:
-    """Etkin yerleşkeler. Arayüzdeki yerleşke seçici bunu kullanır."""
-    return build_site_list(session)
+async def list_sites(
+    session: DbSession,
+    _user: CurrentUser,
+    include_inactive: bool = Query(False, description="Pasif birimleri de getir"),
+) -> list[SiteOut]:
+    """Birimler, kurum şemasındaki sırayla.
+
+    Varsayılan yalnızca etkinler — yerleşke seçicisi kapatılmış bir birime
+    filtre uygulayamamalı. Bölge yönetim ekranı `include_inactive=true`
+    ister: yönetici pasifleştirdiği birimi görüp yeniden açabilmeli.
+    """
+    return build_site_list(session, include_inactive=include_inactive)
 
 
 #: Kodda tanımlı kategoriler. Bunlar silinemez/pasifleştirilemez: hesaplama
@@ -384,30 +393,6 @@ async def update_parameters(
 # Bölge (yerleşke) yönetimi
 # ---------------------------------------------------------------------------
 
-def _assert_no_parent_cycle(session, site_id: int, parent_id: int | None) -> None:
-    """Üst birim zincirinin kendine dönmediğini doğrular.
-
-    Döngü oluşursa hiyerarşi derinliği hesabı ve arayüzdeki ağaç sonsuz
-    döngüye girer. Kayıt yazılmadan ÖNCE denetlenir.
-    """
-    seen = {site_id}
-    current = parent_id
-    while current is not None:
-        if current in seen:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail="Birim kendi alt biriminin altına bağlanamaz.",
-            )
-        seen.add(current)
-        parent = session.get(Site, current)
-        if parent is None:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail="Seçilen üst birim bulunamadı.",
-            )
-        current = parent.parent_id
-
-
 @router.post("/sites", response_model=SiteOut, status_code=status.HTTP_201_CREATED)
 async def create_site(
     payload: SiteCreate, session: DbSession, admin: SuperAdminUser
@@ -417,12 +402,6 @@ async def create_site(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"'{payload.code}' kodlu birim zaten var.",
-        )
-
-    if payload.parent_id is not None and session.get(Site, payload.parent_id) is None:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Seçilen üst birim bulunamadı.",
         )
 
     site = Site(**payload.model_dump())
@@ -461,14 +440,6 @@ async def update_site(
         raise HTTPException(status_code=404, detail="Birim bulunamadı.")
 
     changes = payload.model_dump(exclude_unset=True)
-
-    if "parent_id" in changes:
-        # 0, "üst birimi kaldır" anlamına gelir; şemada ge=0 ile buna izin
-        # verildi çünkü None "alanı gönderme" ile karışırdı.
-        parent_id = changes["parent_id"] or None
-        if parent_id is not None:
-            _assert_no_parent_cycle(session, site_id, parent_id)
-        changes["parent_id"] = parent_id
 
     if changes.get("is_active") is False:
         active_users = inventory_repo.count_active_users(session, site_id)

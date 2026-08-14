@@ -104,31 +104,34 @@ def _site_id(client, headers, code: str) -> int:
 # Yerleşke hiyerarşisi
 # ---------------------------------------------------------------------------
 
-def test_sites_expose_hierarchy_and_location(api, super_admin):
+def test_sites_expose_type_and_location(api, super_admin):
     client, _ = api
     sites = client.get("/api/sites", headers=super_admin).json()
 
     assert len(sites) == 23
 
     terminal = next(s for s in sites if s["code"] == "DORTYOL")
-    parent = next(s for s in sites if s["code"] == "PIBM")
-
-    assert terminal["parent_id"] == parent["id"]
-    assert terminal["parent_name"] == parent["name"]
-    assert terminal["depth"] == 1
-    assert parent["depth"] == 0
     assert terminal["location"] == "Dörtyol / Hatay"
     assert terminal["site_type_label"] == "Terminal"
 
-
-def test_genel_mudurluk_is_a_root_unit(api, super_admin):
-    client, _ = api
-    sites = client.get("/api/sites", headers=super_admin).json()
     gm = next(s for s in sites if s["code"] == "GM")
-
-    assert gm["parent_id"] is None
     assert gm["site_type"] == "GENEL_MUDURLUK"
     assert gm["location"] == "Bilkent / Ankara"
+
+
+def test_site_list_is_flat(api, super_admin):
+    """Birimler birbirine bağlanmaz; hiyerarşi alanları kaldırıldı.
+
+    Yetki kapsamı zaten tek birimle çalışıyor ("üst birim yöneticisi alt
+    birimleri de görsün" diye bir kural yok), dolayısıyla ağaç yapısı
+    yalnızca gösterimde bir girinti üretiyor ama döngü denetimi ve derinlik
+    hesabı yükü getiriyordu.
+    """
+    client, _ = api
+    sites = client.get("/api/sites", headers=super_admin).json()
+
+    for field in ("parent_id", "parent_name", "depth"):
+        assert field not in sites[0], field
 
 
 # ---------------------------------------------------------------------------

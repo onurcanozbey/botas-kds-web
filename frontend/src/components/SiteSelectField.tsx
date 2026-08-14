@@ -1,23 +1,18 @@
 /**
- * Hiyerarşik Yerleşke Seçici (form alanı)
- * =========================================
+ * Yerleşke Seçici (form alanı)
+ * ==============================
  *
- * BOTAŞ birim yapısı üç seviyeli: Genel Müdürlük → Bölge Müdürlüğü →
- * İşletme Müdürlüğü / Terminal. Düz bir açılır liste bu ilişkiyi gizler;
- * kullanıcı "Dörtyol" ile "Ceyhan"ın aynı bölgeye bağlı olduğunu göremez.
+ * Düz bir liste. Bir dönem birimler ağaç halinde girintili gösteriliyordu;
+ * hiyerarşi kaldırılınca girinti de gitti. Birimler yine kurum şemasındaki
+ * sırayla gelir (merkez → saha → ortaklıklar), çünkü sıralamayı sunucu
+ * yapıyor.
  *
- * `<select>` içinde girinti için `depth` kadar boşluk kullanılır. Tarayıcı
- * `<option>` içinde CSS padding'i güvenilir biçimde uygulamadığından
- * (özellikle Windows'ta) tipografik boşluk karakteri tercih edildi.
- *
- * `<optgroup>` kullanılmadı: üst birimler yalnızca gruplama başlığı değil,
- * kendileri de seçilebilir yerleşkeler (Genel Müdürlüğün de stoğu var).
+ * Ad yanında konum da gösterilir: "Doğal Gaz İletim IV. Bölge Müdürlüğü"
+ * ile "Erzurum İşletme Müdürlüğü" gibi ikisi de Erzurum'da olan birimler
+ * yalnızca adla ayırt edilemiyordu.
  */
 
 import type { Site } from '../types'
-
-/** Girinti için kırılmaz boşluk — normal boşluk HTML'de sadeleştirilir. */
-const INDENT = '   '
 
 interface SiteSelectFieldProps {
   sites: Site[]
@@ -60,8 +55,6 @@ export function SiteSelectField({
       )}
       {sites.map((site) => (
         <option key={site.id} value={site.id}>
-          {INDENT.repeat(site.depth)}
-          {site.depth > 0 ? '└ ' : ''}
           {site.name}
           {site.location ? ` (${site.location})` : ''}
         </option>

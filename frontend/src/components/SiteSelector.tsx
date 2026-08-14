@@ -89,9 +89,6 @@ export function SiteSelector({ compact = false }: { compact?: boolean }) {
         </option>
         {sites.map((site) => (
           <option key={site.id} value={site.id} className="text-slate-900">
-            {/* Girinti, üç seviyeli birim hiyerarşisini görünür kılar. */}
-            {'  '.repeat(site.depth)}
-            {site.depth > 0 ? '└ ' : ''}
             {site.name}
           </option>
         ))}

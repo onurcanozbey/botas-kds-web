@@ -297,17 +297,22 @@ def test_root_cause_distribution_yields_meaningful_pareto(seeded_session):
 
 
 # ---------------------------------------------------------------------------
-# Organizasyon hiyerarşisi ve roller (Faz 8)
+# Organizasyon yapısı ve roller
 # ---------------------------------------------------------------------------
 
-def test_site_hierarchy_is_wired(seeded_session):
-    """Dörtyol Terminali, Petrol İşletmeleri Bölge Müdürlüğü'ne bağlı olmalı."""
+def test_sites_carry_their_type(seeded_session):
+    """Birim türü, hangi kategorileri stokladığını ve grubunu belirler."""
     terminal = seeded_session.scalar(select(Site).where(Site.code == "DORTYOL"))
-    parent = seeded_session.scalar(select(Site).where(Site.code == "PIBM"))
+    bolge = seeded_session.scalar(select(Site).where(Site.code == "PIBM"))
 
-    assert terminal.parent_id == parent.id
     assert terminal.site_type == "TERMINAL"
-    assert parent.site_type == "BOLGE_MUDURLUGU"
+    assert bolge.site_type == "BOLGE_MUDURLUGU"
+
+
+def test_site_records_have_no_parent_link(seeded_session):
+    """Birimler düz bir listedir; kayıtlar arası bağ yok."""
+    site = seeded_session.scalar(select(Site).where(Site.code == "DORTYOL"))
+    assert not hasattr(site, "parent_id")
 
 
 def test_sites_carry_location_information(seeded_session):

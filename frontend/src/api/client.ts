@@ -229,8 +229,10 @@ export async function fetchCurrentUser(): Promise<UserProfile> {
 
 // --- Referans --------------------------------------------------------------
 
-export async function fetchSites(): Promise<Site[]> {
-  const { data } = await http.get<Site[]>('/sites')
+export async function fetchSites(includeInactive = false): Promise<Site[]> {
+  const { data } = await http.get<Site[]>('/sites', {
+    params: { include_inactive: includeInactive || undefined },
+  })
   return data
 }
 

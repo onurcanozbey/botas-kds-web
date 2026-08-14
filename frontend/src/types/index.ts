@@ -336,16 +336,12 @@ export interface Site {
   name: string
   site_type: SiteType
   site_type_label: string
-  parent_id: number | null
-  parent_name: string | null
   city: string | null
   district: string | null
   /** "Ceyhan / Adana" biçiminde konum etiketi. */
   location: string
   description: string | null
   is_active: boolean
-  /** Hiyerarşideki derinlik (0 = üst birim); girintileme için. */
-  depth: number
   /** Kurum şemasındaki üst düzey grup. Sunucuda türden türetilir. */
   org_group: OrgGroup
   org_group_label: string
@@ -827,7 +823,6 @@ export interface SiteCreateRequest {
   code: string
   name: string
   site_type: SiteType
-  parent_id?: number | null
   city?: string | null
   district?: string | null
   description?: string | null
@@ -836,8 +831,6 @@ export interface SiteCreateRequest {
 export interface SiteUpdateRequest {
   name?: string
   site_type?: SiteType
-  /** 0 = üst birimi kaldır. */
-  parent_id?: number
   city?: string | null
   district?: string | null
   description?: string | null

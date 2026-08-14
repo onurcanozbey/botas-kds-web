@@ -156,16 +156,15 @@ def _seed_users(session: Session, sites: dict[str, Site]) -> None:
 
 
 def _seed_sites(session: Session) -> dict[str, Site]:
-    """Organizasyon birimlerini iki geçişte kurar.
+    """Organizasyon birimlerini kurar.
 
-    Önce tüm birimler eklenir, sonra üst birim bağları kurulur; tek geçişte
-    yapılsaydı henüz eklenmemiş bir üst birime referans verilebilirdi
-    (ör. Dörtyol Terminali, Petrol İşletmeleri BM'den önce gelseydi).
+    Tek geçiş yeter: birimler birbirine bağlanmıyor. (Bir dönem üst birim
+    bağları için ikinci bir geçiş gerekiyordu — hiyerarşi kaldırılınca o
+    da gitti.)
     """
-    entries = gen.generate_sites()
     sites: dict[str, Site] = {}
 
-    for entry in entries:
+    for entry in gen.generate_sites():
         site = Site(
             code=entry["code"],
             name=entry["name"],
@@ -176,12 +175,6 @@ def _seed_sites(session: Session) -> dict[str, Site]:
         )
         session.add(site)
         sites[entry["code"]] = site
-    session.flush()
-
-    for entry in entries:
-        parent_code = entry.get("parent")
-        if parent_code:
-            sites[entry["code"]].parent_id = sites[parent_code].id
     session.flush()
 
     return sites

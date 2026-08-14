@@ -182,20 +182,21 @@ from .enums import Category, CriticalityClass, DemandModelType, SiteType  # noqa
 #:
 #: ÖNEMLİ: Birim adları ve konumları gerçektir; bu birimlere ait STOK, ARIZA
 #: ve TÜKETİM verilerinin tamamı sentetiktir ve gerçek envanteri YANSITMAZ.
-#: `parent` alanı hiyerarşiyi kurar (Dörtyol Terminali, Petrol İşletmeleri
-#: Bölge Müdürlüğü'ne bağlıdır).
+#:
+#: Liste DÜZDÜR; birimler birbirine bağlanmaz. Gruplama, birimin türünden
+#: türetilir (bkz. `core/enums.py::group_for_site_type`).
 SITES: list[dict] = [
     # --- Genel Müdürlük ve merkez birimler ---------------------------------
     {
         "code": "GM", "name": "BOTAŞ Genel Müdürlüğü",
         "site_type": SiteType.GENEL_MUDURLUK.value,
-        "city": "Ankara", "district": "Bilkent", "parent": None,
+        "city": "Ankara", "district": "Bilkent",
         "description": "Genel Müdürlük ve merkez idari birimler",
     },
     {
         "code": "DGIPI", "name": "Doğal Gaz İletim ve Piyasa İşlemleri Daire Başkanlığı",
         "site_type": SiteType.DAIRE_BASKANLIGI.value,
-        "city": "Ankara", "district": "Yapracık", "parent": "GM",
+        "city": "Ankara", "district": "Yapracık",
         "description": "İletim şebekesi ve piyasa işlemleri",
     },
 
@@ -203,13 +204,13 @@ SITES: list[dict] = [
     {
         "code": "PIBM", "name": "Petrol İşletmeleri Bölge Müdürlüğü",
         "site_type": SiteType.BOLGE_MUDURLUGU.value,
-        "city": "Adana", "district": "Ceyhan", "parent": None,
+        "city": "Adana", "district": "Ceyhan",
         "description": "Ham petrol boru hatları ve terminal işletmeciliği",
     },
     {
         "code": "DORTYOL", "name": "Dörtyol Terminali",
         "site_type": SiteType.TERMINAL.value,
-        "city": "Hatay", "district": "Dörtyol", "parent": "PIBM",
+        "city": "Hatay", "district": "Dörtyol",
         "description": "Ham petrol depolama ve yükleme terminali",
     },
 
@@ -217,7 +218,7 @@ SITES: list[dict] = [
     {
         "code": "LNG", "name": "LNG İşletme Müdürlüğü",
         "site_type": SiteType.ISLETME_MUDURLUGU.value,
-        "city": "Tekirdağ", "district": "Marmaraereğlisi", "parent": None,
+        "city": "Tekirdağ", "district": "Marmaraereğlisi",
         "description": "Sıvılaştırılmış doğal gaz terminali",
     },
 
@@ -225,71 +226,71 @@ SITES: list[dict] = [
     {
         "code": "DGI1", "name": "Doğal Gaz İletim I. Bölge Müdürlüğü",
         "site_type": SiteType.BOLGE_MUDURLUGU.value,
-        "city": "Ankara", "district": "Yapracık", "parent": None,
+        "city": "Ankara", "district": "Yapracık",
     },
     {
         "code": "DGI2", "name": "Doğal Gaz İletim II. Bölge Müdürlüğü",
         "site_type": SiteType.BOLGE_MUDURLUGU.value,
-        "city": "İstanbul", "district": "Pendik", "parent": None,
+        "city": "İstanbul", "district": "Pendik",
     },
     {
         "code": "DGI3", "name": "Doğal Gaz İletim III. Bölge Müdürlüğü",
         "site_type": SiteType.BOLGE_MUDURLUGU.value,
-        "city": "Kayseri", "district": "Kocasinan", "parent": None,
+        "city": "Kayseri", "district": "Kocasinan",
     },
     {
         "code": "DGI4", "name": "Doğal Gaz İletim IV. Bölge Müdürlüğü",
         "site_type": SiteType.BOLGE_MUDURLUGU.value,
-        "city": "Erzurum", "district": None, "parent": None,
+        "city": "Erzurum", "district": None,
     },
 
     # --- İşletme müdürlükleri ------------------------------------------------
     {
         "code": "TUZGOLU", "name": "Tuz Gölü İşletme Müdürlüğü",
         "site_type": SiteType.ISLETME_MUDURLUGU.value,
-        "city": "Aksaray", "district": "Sultanhanı", "parent": None,
+        "city": "Aksaray", "district": "Sultanhanı",
         "description": "Yeraltı doğal gaz depolama tesisi",
     },
     {
         "code": "SILIVRI", "name": "Silivri İşletme Müdürlüğü",
         "site_type": SiteType.ISLETME_MUDURLUGU.value,
-        "city": "İstanbul", "district": "Silivri", "parent": None,
+        "city": "İstanbul", "district": "Silivri",
         "description": "Yeraltı doğal gaz depolama tesisi",
     },
     {
         "code": "TRAKYA", "name": "Trakya İşletme Müdürlüğü",
         "site_type": SiteType.ISLETME_MUDURLUGU.value,
-        "city": "Kırklareli", "district": None, "parent": None,
+        "city": "Kırklareli", "district": None,
     },
     {
         "code": "EGE", "name": "Ege İşletme Müdürlüğü",
         "site_type": SiteType.ISLETME_MUDURLUGU.value,
-        "city": "İzmir", "district": "Kemalpaşa", "parent": None,
+        "city": "İzmir", "district": "Kemalpaşa",
     },
     {
         "code": "GMARMARA", "name": "Güney Marmara İşletme Müdürlüğü",
         "site_type": SiteType.ISLETME_MUDURLUGU.value,
-        "city": "Bursa", "district": "Osmangazi", "parent": None,
+        "city": "Bursa", "district": "Osmangazi",
     },
     {
         "code": "AKDENIZ", "name": "Akdeniz İşletme Müdürlüğü",
         "site_type": SiteType.ISLETME_MUDURLUGU.value,
-        "city": "Kahramanmaraş", "district": None, "parent": None,
+        "city": "Kahramanmaraş", "district": None,
     },
     {
         "code": "ORTAANADOLU", "name": "Orta Anadolu İşletme Müdürlüğü",
         "site_type": SiteType.ISLETME_MUDURLUGU.value,
-        "city": "Konya", "district": "Karatay", "parent": None,
+        "city": "Konya", "district": "Karatay",
     },
     {
         "code": "KARADENIZ", "name": "Karadeniz İşletme Müdürlüğü",
         "site_type": SiteType.ISLETME_MUDURLUGU.value,
-        "city": "Samsun", "district": "Çarşamba", "parent": None,
+        "city": "Samsun", "district": "Çarşamba",
     },
     {
         "code": "GDANADOLU", "name": "Güneydoğu Anadolu İşletme Müdürlüğü",
         "site_type": SiteType.ISLETME_MUDURLUGU.value,
-        "city": "Diyarbakır", "district": "Bağlar", "parent": None,
+        "city": "Diyarbakır", "district": "Bağlar",
     },
 
     # --- Bağlı ortaklıklar, iştirakler ve proje birimleri -------------------
@@ -300,31 +301,31 @@ SITES: list[dict] = [
     {
         "code": "BIL", "name": "BOTAŞ International A.Ş. Genel Müdürlüğü",
         "site_type": SiteType.BAGLI_ORTAKLIK.value,
-        "city": "Ankara", "district": "Gölbaşı", "parent": None,
+        "city": "Ankara", "district": "Gölbaşı",
         "description": "Uluslararası boru hattı projeleri (bağlı ortaklık)",
     },
     {
         "code": "TPIC", "name": "Turkish Petroleum International A.Ş.",
         "site_type": SiteType.ISTIRAK.value,
-        "city": "Ankara", "district": "Gölbaşı", "parent": None,
+        "city": "Ankara", "district": "Gölbaşı",
         "description": "Petrol arama, sondaj ve mühendislik hizmetleri (iştirak)",
     },
     {
         "code": "TPIC_ANK", "name": "TPIC Ankara Merkez Ofisi",
         "site_type": SiteType.OFIS.value,
-        "city": "Ankara", "district": "Gölbaşı", "parent": "TPIC",
+        "city": "Ankara", "district": "Gölbaşı",
         "description": "TPIC merkez ofisi",
     },
     {
         "code": "TPIC_IST", "name": "TPIC İstanbul Ofisi",
         "site_type": SiteType.OFIS.value,
-        "city": "İstanbul", "district": "Yeşilköy", "parent": "TPIC",
+        "city": "İstanbul", "district": "Yeşilköy",
         "description": "TPIC İstanbul temsilciliği",
     },
     {
         "code": "TANAP_KAM", "name": "TANAP Kamulaştırma Direktörlüğü",
         "site_type": SiteType.PROJE_BIRIMI.value,
-        "city": "Ankara", "district": "Çankaya", "parent": None,
+        "city": "Ankara", "district": "Çankaya",
         "description": "TANAP güzergâhı kamulaştırma işlemleri (proje birimi)",
     },
 ]
