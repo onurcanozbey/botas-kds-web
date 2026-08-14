@@ -66,7 +66,12 @@ const BASE_URL = import.meta.env.VITE_API_BASE_URL ?? ''
 export const http = axios.create({
   baseURL: `${BASE_URL}/api`,
   timeout: 60_000,
-  headers: { 'Content-Type': 'application/json' },
+  // Content-Type BURADA sabitlenmez. Örnek düzeyinde
+  // 'application/json' verildiğinde axios bunu FormData gövdelerinde de
+  // koruyor; multipart sınır değeri (boundary) hiç yazılmadığı için sunucu
+  // gövdeyi çözemiyor ve dosya yükleme 422 "file: Field required" ile
+  // düşüyordu. Axios, gövde türüne göre doğru başlığı zaten kendisi
+  // seçiyor: düz nesne için JSON, FormData için boundary'li multipart.
 })
 
 /**
@@ -155,9 +160,9 @@ export async function uploadDataset(
   const form = new FormData()
   form.append('file', file)
 
-  // Gövde FormData olduğunda axios, örnek üzerindeki application/json
-  // başlığını otomatik kaldırır ve Content-Type'ı (multipart sınır değeriyle
-  // birlikte) tarayıcıya bıraktığı için burada başlık belirtmiyoruz.
+  // Başlık BİLEREK verilmiyor: Content-Type'ı elle yazmak, multipart
+  // gövdesini ayıran sınır değerini (boundary) düşürür ve sunucu dosyayı
+  // hiç göremez. Axios FormData'yı tanıyıp boundary'yi kendisi üretiyor.
   const { data } = await http.post<UploadResponse>(`/upload/${dataset}`, form)
   return data
 }

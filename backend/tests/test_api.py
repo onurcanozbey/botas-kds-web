@@ -126,6 +126,94 @@ def test_upload_accepts_semicolon_separated_csv(client):
     assert response.json()["row_count"] == 6
 
 
+def _xlsx_bytes(frame) -> bytes:
+    """DataFrame'i bellekte .xlsx'e çevirir."""
+    import io
+
+    buffer = io.BytesIO()
+    frame.to_excel(buffer, index=False)
+    return buffer.getvalue()
+
+
+def test_upload_accepts_xlsx_failure_history(client):
+    """Excel yolu CSV'den ayrı bir okuyucu kullanır; ayrıca denenmeli."""
+    import pandas as pd
+
+    frame = pd.DataFrame(
+        {
+            "hardware_type": ["Klima_Kompresoru"] * 6,
+            "time_to_failure_months": [31.2, 44.8, 58.1, 22.6, 67.3, 39.9],
+        }
+    )
+    response = client.post(
+        "/api/upload/failure_history",
+        files={
+            "file": (
+                "ariza.xlsx",
+                _xlsx_bytes(frame),
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["row_count"] == 6
+
+
+def test_upload_accepts_xlsx_fleet_with_optional_column(client):
+    """`lead_time_std_days` opsiyoneldir ama verildiğinde korunmalı.
+
+    Sütun düşerse güvenlik stoku yalnızca talep belirsizliğinden hesaplanır
+    ve tedarikçi değişkenliği sessizce yok sayılır.
+    """
+    import pandas as pd
+
+    frame = pd.DataFrame(
+        {
+            "hardware_type": ["Jenerator_Aku", "Jenerator_Aku"],
+            "device_age_months": [8, 26],
+            "quantity": [40, 35],
+            "unit_cost_try": [7400.0, 7400.0],
+            "holding_cost_rate": [0.24, 0.24],
+            "order_cost_try": [1400.0, 1400.0],
+            "lead_time_days": [18.0, 18.0],
+            "current_spare_stock": [4, 4],
+            "lead_time_std_days": [5.0, 5.0],
+        }
+    )
+    response = client.post(
+        "/api/upload/fleet_inventory",
+        files={
+            "file": (
+                "filo.xlsx",
+                _xlsx_bytes(frame),
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+        },
+    )
+    assert response.status_code == 200, response.text
+
+    body = response.json()
+    assert body["row_count"] == 2
+    assert "lead_time_std_days" in body["columns"]
+    assert body["records"][0]["lead_time_std_days"] == 5.0
+
+
+def test_upload_requires_multipart_body(client):
+    """Gövde multipart değilse sunucu dosyayı göremez.
+
+    Bu, arayüzde gerçekten yaşanmış bir hatanın regresyon testidir: axios
+    örneğine sabit `Content-Type: application/json` verildiği için FormData
+    gövdesi de JSON olarak etiketleniyor, multipart sınır değeri (boundary)
+    hiç yazılmıyor ve her yükleme 422 ile düşüyordu.
+    """
+    response = client.post(
+        "/api/upload/failure_history",
+        content=b'{"file": "veri"}',
+        headers={"Content-Type": "application/json"},
+    )
+    assert response.status_code == 422
+
+
 # ---------------------------------------------------------------------------
 # Hesaplama
 # ---------------------------------------------------------------------------

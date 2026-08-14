@@ -61,7 +61,7 @@ Proje **iki kez** teslim edildi:
 | Yerleşke | — | — | 3 (temsilî) | **23** (gerçek BOTAŞ birimleri, üç bölüm) |
 | Rol | — | — | 2 (yönetici / görüntüleyici) | **4** (+ yerleşke yöneticisi, saha kullanıcısı) |
 | Kalıcılık | Yok | Yok | **Var** (11 tablo) | Var (**13 tablo**) |
-| Test | 8 | 36 | 178 | **296** |
+| Test | 8 | 36 | 178 | **299** |
 | Durum | **Silindi** (`botas_it_kds/`) | — | — | Aktif (`botas-kds-web/`) |
 
 İlk sürümde hesaplama mantığı ile arayüz aynı süreçte iç içeydi. Kavram kanıtı için
@@ -251,7 +251,7 @@ staj/
     │   │   └── data_generator · io_utils · timeutil
     │   ├── db/               models(13 tablo) · base · seed
     │   └── repositories/     catalog · inventory · orders · events · audit · tickets
-    ├── backend/tests/        296 test
+    ├── backend/tests/        299 test
     ├── frontend/src/
     │   ├── App.tsx           Router + rol bazlı yönlendirme + sayfa kabuğu
     │   ├── store/            useAuthStore · useCatalogStore · useTicketStore · useKdsStore
@@ -435,7 +435,7 @@ npm run dev
 
 ## 13. Doğrulama Durumu
 
-- **296/296 test geçiyor.** Hesaplama motoru (parametre kurtarma, olasılık sınırları,
+- **299/299 test geçiyor.** Hesaplama motoru (parametre kurtarma, olasılık sınırları,
   monotonluk, hafızasızlık, EOQ minimumu, ABC eşikleri, Newsvendor kritik oranı,
   FEFO, MRP offset), kalıcılık (seed bütünlüğü, yabancı anahtar kısıtları,
   şifre/JWT), API sözleşmesi (durum geçişleri, stok girişi yan etkileri, Pareto

@@ -367,7 +367,7 @@ const section2 = [
   formula("│   ├── app/db/         SQLAlchemy modelleri (13 tablo), oturum, seed"),
   formula("│   ├── app/repositories/ Veri erişimi (rotalar buradan çağırır)"),
   formula("│   ├── app/schemas.py  Pydantic istek/yanıt sözleşmeleri"),
-  formula("│   └── tests/          296 test (pytest)"),
+  formula("│   └── tests/          299 test (pytest)"),
   formula("├── frontend/           React · Vite · TypeScript · Tailwind"),
   formula("│   └── src/            pages · components · store · api · types · lib"),
   formula("└── docs/               Bu rapor ve grafiklerini üreten script'ler"),
@@ -1209,7 +1209,7 @@ const section6 = [
   h1("7. Doğrulama ve Test"),
   h2("7.1 Otomatik Test Paketi"),
   p(
-    "Sistem 296 otomatik testle doğrulanmaktadır (Streamlit sürümünde 8, web sürümünün ilk " +
+    "Sistem 299 otomatik testle doğrulanmaktadır (Streamlit sürümünde 8, web sürümünün ilk " +
     "tesliminde 36 test vardı). Testler dört gruba " +
       "ayrılır: hesaplama motorunun matematiksel doğruluğu, kalıcılık şemasının bütünlüğü, " +
     "API'nin arayüzle olan sözleşmesi ve yetki kapsamının gerçekten zorlanıp zorlanmadığı.",
@@ -1235,7 +1235,7 @@ const section6 = [
   ),
   spacer(240),
   h2("7.2 Derleme ve Tip Güvenliği"),
-  bullet("296/296 test başarılı (pytest)."),
+  bullet("299/299 test başarılı (pytest)."),
   bullet("TypeScript derleyicisi katı (strict) kipte hatasız: kullanılmayan değişken, örtük any ve eksik null denetimi yok."),
   bullet("Üretim derlemesi başarılı; çıktı üç parçaya ayrılmıştır (uygulama 412 kB, grafik kütüphanesi 420 kB, diğer bağımlılıklar 57 kB). Nadiren değişen grafik kütüphanesinin ayrı tutulması, uygulama kodu güncellendiğinde tarayıcı önbelleğinin boşa çıkmasını engeller."),
   bullet("Uçtan uca akış tarayıcıda doğrulanmıştır: veri üretimi, analiz, grafiklerin çizimi, tablo sıralaması ve parametre değişiminde otomatik yeniden hesap."),
@@ -1266,7 +1266,7 @@ const section6 = [
       ["Referans veriler", "Kodda sabit", "Ürün, kategori ve bölge arayüzden yönetilir"],
       ["Sahadan girdi", "Yok", "Talep (ticket) akışı; iki yanıt yolu"],
       ["Sipariş", "Yalnızca uyarı metni", "Durum makineli iş akışı (Kanban); talepten de doğar"],
-      ["Test", "8 test", "296 test (motor · şema · API sözleşmesi · yetki kapsamı · yönetim)"],
+      ["Test", "8 test", "299 test (motor · şema · API sözleşmesi · yetki kapsamı · yönetim)"],
     ],
     [1700, 3630, 4030],
   ),

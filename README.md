@@ -143,13 +143,13 @@ cd backend
 venv\Scripts\python -m pytest
 ```
 
-296 test dört katmanı kapsar:
+299 test dört katmanı kapsar:
 
 - **Hesaplama motoru** — parametre kurtarma, olasılık sınırları, monotonluk, EOQ
   minimumu, ABC eşikleri, Newsvendor kritik oranı, FEFO, MRP planı.
 - **Kalıcılık şeması** — seed bütünlüğü, yabancı anahtar kısıtları, şifre/JWT.
 - **API sözleşmesi** — sipariş ve talep durum geçişleri, stok girişi yan etkileri,
-  Pareto sıralaması.
+  Pareto sıralaması, CSV/XLSX yükleme (multipart gövde dahil).
 - **Yetki kapsamı** — bir yerleşke yöneticisi başka bir yerleşkenin envanterini,
   taleplerini, kullanıcı kayıtlarını ya da genel özetini görebiliyor mu? Bu sorular
   doğrudan uç noktalara sorulur, çünkü yetki arayüzde menü gizleyerek değil API'de
@@ -380,9 +380,20 @@ Donanım türü başına en az **5**, güvenilir kestirim için tercihen **30+**
 | `lead_time_days`      | Tedarik süresi (gün)                         |
 | `current_spare_stock` | Mevcut yedek stok adedi                      |
 
-Örnek dosyalar: `backend/data/ornek_ariza_gecmisi.csv`,
-`backend/data/ornek_filo_envanteri.csv`. Türkçe Excel çıktılarındaki `;` ayracı da
-otomatik tanınır.
+**Örnek dosyalar** (`backend/data/`):
+
+| Dosya | Biçim |
+| --- | --- |
+| `ornek_ariza_gecmisi.csv` · `ornek_filo_envanteri.csv` | CSV |
+| `ornek_ariza_gecmisi.xlsx` · `ornek_filo_envanteri.xlsx` | Excel — 5 donanım türü, 570 arıza kaydı, 252 yaş kohortu |
+
+Excel dosyaları `data/uret_ornek_veri.py` ile üretilir. Veriler bilinen Weibull
+parametrelerinden (k, λ) örneklendiği için sistemin MLE kestirimi bu değerlere
+yakın çıkmalıdır — yükleme zincirinin doğru çalıştığını doğrulamanın en somut
+yolu budur. Her dosyanın ikinci sayfasında sütun sözlüğü vardır; sistem yalnızca
+ilk sayfayı okur.
+
+Türkçe Excel çıktılarındaki `;` ayracı da otomatik tanınır.
 
 ---
 
@@ -483,7 +494,7 @@ backend/app/
 ├── repositories/           Veri erişimi (route'lar buradan çağırır)
 │                           catalog · inventory · orders · events · audit
 │                           tickets · users
-└── tests/                  296 test (pytest)
+└── tests/                  299 test (pytest)
 
 frontend/src/
 ├── App.tsx                 Router, rol bazlı yönlendirme ve sayfa kabuğu
