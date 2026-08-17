@@ -2,16 +2,18 @@
 Veritabanı Oturum Altyapısı
 =============================
 
-SQLAlchemy 2.x + SQLite. Kalıcılık katmanının giriş noktası.
+SQLAlchemy 2.x. Kalıcılık katmanının giriş noktası.
 
-Neden SQLite? Bu bir Kavram Kanıtı; tek dosyalık, sunucu gerektirmeyen bir
+Yerel geliştirmede SQLite kullanılır: tek dosyalık, sunucu gerektirmeyen bir
 veritabanı kurulum yükünü sıfıra indiriyor. Şema ve repository katmanı
-SQLAlchemy üzerinden yazıldığı için, kurumsal ortamda PostgreSQL'e geçiş
-yalnızca bağlantı adresinin değişmesini gerektirir.
+SQLAlchemy üzerinden yazıldığı için, üretimde PostgreSQL'e geçiş (örn.
+Supabase) yalnızca `DATABASE_URL` ortam değişkeninin değişmesini gerektirir
+— kod tarafında ek bir işlem yok.
 
 Alembic bilerek eklenmedi: PoC aşamasında şema hızla değişiyor ve tek
-kullanıcılı bir dosya veritabanında `create_all` + seed yeterli. Üretime
-geçişte migration aracı gerekecektir (bkz. README, bilinen sınırlamalar).
+kullanıcılı bir dosya veritabanında `create_all` + seed yeterli. Kurumsal
+üretime geçişte migration aracı gerekecektir (bkz. README, bilinen
+sınırlamalar).
 """
 
 from __future__ import annotations
@@ -21,6 +23,7 @@ from collections.abc import Iterator
 from sqlalchemy import create_engine, event
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+from sqlalchemy.pool import NullPool
 
 from ..config import settings
 
@@ -30,12 +33,24 @@ class Base(DeclarativeBase):
 
 
 def _create_engine(url: str) -> Engine:
-    # check_same_thread=False: FastAPI ağır hesapları worker thread'e
-    # devrettiği için oturum, onu açan iş parçacığından farklı bir yerde
-    # kullanılabiliyor. Oturumlar istek başına açılıp kapandığından bu
-    # güvenlidir.
-    connect_args = {"check_same_thread": False} if url.startswith("sqlite") else {}
-    return create_engine(url, connect_args=connect_args, future=True)
+    if url.startswith("sqlite"):
+        # check_same_thread=False: FastAPI ağır hesapları worker thread'e
+        # devrettiği için oturum, onu açan iş parçacığından farklı bir yerde
+        # kullanılabiliyor. Oturumlar istek başına açılıp kapandığından bu
+        # güvenlidir.
+        return create_engine(url, connect_args={"check_same_thread": False}, future=True)
+
+    if "pooler.supabase.com" in url:
+        # Supabase'in "transaction mode" havuzlayıcısı (Supavisor, 6543
+        # portu) sunucusuz/kısa ömürlü ortamlar için tasarlandı: her soğuk
+        # başlangıçta yeni bağlantı açan bir fonksiyon, doğrudan Postgres
+        # bağlantı limitini hızla tüketirdi. NullPool zorunlu: SQLAlchemy
+        # kendi havuzunu tutmasın, bağlantı yönetimini tamamen havuzlayıcıya
+        # bıraksın — aksi halde iki katmanlı havuzlama (SQLAlchemy + Supavisor)
+        # bağlantıları sessizce tüketip "too many connections" hatası üretir.
+        return create_engine(url, poolclass=NullPool, client_encoding="utf8", future=True)
+
+    return create_engine(url, future=True)
 
 
 engine: Engine = _create_engine(settings.database_url)

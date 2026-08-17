@@ -30,11 +30,16 @@ class Settings(BaseSettings):
     version: str = "2.0.0"
     debug: bool = True
 
-    # Vite geliştirme sunucusunun varsayılan adresleri.
-    cors_origins: list[str] = [
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-    ]
+    # Virgülle ayrılmış liste olarak tutulur (JSON dizi değil): dağıtım
+    # panellerinde (Vercel ortam değişkeni gibi) bir ortam değişkenine
+    # `https://a.com,https://b.com` yazmak, `["https://a.com","https://b.com"]`
+    # yazmaktan çok daha az hataya açık — tırnak/kaçış karakteri unutulmuyor.
+    # Varsayılan yalnızca Vite geliştirme sunucusunun adreslerini içerir.
+    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
 
     # --- Kalıcılık ---------------------------------------------------------
     #: SQLite dosya yolu. Testler bunu bellek içi veritabanıyla değiştirir.

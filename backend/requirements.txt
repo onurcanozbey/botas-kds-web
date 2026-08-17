@@ -15,8 +15,9 @@ scipy==1.15.0
 # Excel (.xlsx) dosya yükleme desteği
 openpyxl==3.1.5
 
-# Kalıcılık (SQLite + ORM)
+# Kalıcılık (ORM; yerelde SQLite, üretimde Postgres/Supabase — bkz. db/base.py)
 SQLAlchemy==2.0.36
+psycopg2-binary==2.9.12
 
 # Kimlik doğrulama (JWT üretimi + şifre hash'leme)
 PyJWT==2.10.1
