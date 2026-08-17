@@ -685,6 +685,13 @@ class OrderGenerateResponse(BaseModel):
     message: str
 
 
+class OrderResetResponse(BaseModel):
+    """Toplu öneri sıfırlamanın sonucu."""
+
+    cancelled_count: int
+    message: str
+
+
 class OrderBoardColumn(BaseModel):
     status: OrderStatusLiteral
     label: str

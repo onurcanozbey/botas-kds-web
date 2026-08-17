@@ -26,6 +26,7 @@ import {
   fetchPareto,
   fetchSites,
   generateOrders,
+  resetSuggestions as resetOrderSuggestions,
   toErrorMessage,
   transitionOrder,
 } from '../api/client'
@@ -90,6 +91,7 @@ interface CatalogState {
   loadBoard: () => Promise<void>
   loadPareto: () => Promise<void>
   generateSuggestions: () => Promise<void>
+  resetSuggestions: () => Promise<void>
   moveOrder: (orderId: number, toStatus: OrderStatus) => Promise<void>
   clearMessages: () => void
   reset: () => void
@@ -201,6 +203,17 @@ export const useCatalogStore = create<CatalogState>((set, get) => ({
     set({ actionPending: true, error: null, notice: null })
     try {
       const response = await generateOrders(get().selectedSiteId)
+      set({ actionPending: false, notice: response.message })
+      await get().loadBoard()
+    } catch (error) {
+      set({ actionPending: false, error: toErrorMessage(error) })
+    }
+  },
+
+  async resetSuggestions() {
+    set({ actionPending: true, error: null, notice: null })
+    try {
+      const response = await resetOrderSuggestions(get().selectedSiteId)
       set({ actionPending: false, notice: response.message })
       await get().loadBoard()
     } catch (error) {

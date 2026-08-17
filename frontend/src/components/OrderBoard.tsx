@@ -12,6 +12,12 @@
  * Sürükle-bırak yerine açık düğmeler tercih edildi: geçişler geri
  * alınamaz yan etkiler (stok güncellemesi) üretiyor ve yanlışlıkla
  * sürükleme riski taşıyor.
+ *
+ * "Teslim al" diğer düğmeler gibi doğrudan durumu değiştirmez: stoğu
+ * artıran tek yer Stok Girişi sayfasıdır (aktif kalem kontrolü ve denetim
+ * kaydı orada tutarlı işler). Bu yüzden `onReceive` panoyu Stok Girişi'ne
+ * yönlendirir; sipariş orada önceden seçili gelir, kullanıcı yalnızca
+ * miktarı onaylar.
  */
 
 import { ArrowRight, Ban, Clock, PackageCheck, PackagePlus, Truck } from 'lucide-react'
@@ -49,6 +55,7 @@ interface Props {
   canManage: boolean
   pending: boolean
   onMove: (orderId: number, toStatus: OrderStatus) => void
+  onReceive: (orderId: number) => void
 }
 
 function OrderCard({
@@ -56,11 +63,13 @@ function OrderCard({
   canManage,
   pending,
   onMove,
+  onReceive,
 }: {
   order: Order
   canManage: boolean
   pending: boolean
   onMove: (orderId: number, toStatus: OrderStatus) => void
+  onReceive: (orderId: number) => void
 }) {
   const isVital = order.criticality_class === 'VITAL'
 
@@ -123,7 +132,14 @@ function OrderCard({
                 key={target}
                 type="button"
                 disabled={pending}
-                onClick={() => onMove(order.id, target)}
+                onClick={() =>
+                  target === 'RECEIVED' ? onReceive(order.id) : onMove(order.id, target)
+                }
+                title={
+                  target === 'RECEIVED'
+                    ? 'Stok Girişi sayfasına yönlendirir; miktarı orada onaylarsınız'
+                    : undefined
+                }
                 className={`inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
                   destructive
                     ? 'text-slate-500 hover:bg-critical-50 hover:text-critical-700'
@@ -141,7 +157,7 @@ function OrderCard({
   )
 }
 
-export function OrderBoard({ columns, canManage, pending, onMove }: Props) {
+export function OrderBoard({ columns, canManage, pending, onMove, onReceive }: Props) {
   return (
     <div className="grid gap-4 lg:grid-cols-3">
       {columns.map((column) => {
@@ -184,6 +200,7 @@ export function OrderBoard({ columns, canManage, pending, onMove }: Props) {
                     canManage={canManage}
                     pending={pending}
                     onMove={onMove}
+                    onReceive={onReceive}
                   />
                 ))
               )}

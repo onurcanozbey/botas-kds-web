@@ -8,7 +8,8 @@
  */
 
 import { useEffect } from 'react'
-import { CheckCircle2, ClipboardList, RefreshCw, Sparkles } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { CheckCircle2, ClipboardList, RefreshCw, RotateCcw, Sparkles } from 'lucide-react'
 import { useAuthStore } from '../store/useAuthStore'
 import { useCatalogStore } from '../store/useCatalogStore'
 import { useNotificationStore } from '../store/useNotificationStore'
@@ -29,11 +30,13 @@ export function OrdersPage() {
 
   const loadBoard = useCatalogStore((state) => state.loadBoard)
   const generateSuggestions = useCatalogStore((state) => state.generateSuggestions)
+  const resetSuggestions = useCatalogStore((state) => state.resetSuggestions)
   const moveOrder = useCatalogStore((state) => state.moveOrder)
   const clearMessages = useCatalogStore((state) => state.clearMessages)
 
   const isAdmin = useAuthStore((state) => Boolean(state.user?.is_admin))
   const refreshNotifications = useNotificationStore((state) => state.refresh)
+  const navigate = useNavigate()
 
   useEffect(() => {
     void loadBoard()
@@ -50,6 +53,28 @@ export function OrdersPage() {
   const handleMove = async (orderId: number, toStatus: OrderStatus) => {
     await moveOrder(orderId, toStatus)
     void refreshNotifications(selectedSiteId)
+  }
+
+  // Sıfırlama geri alınamaz (ÖNERİLDİ kayıtları İPTAL EDİLDİ'ye geçer, durum
+  // makinesi bunu geri döndürmez), o yüzden onay isteniyor.
+  const suggestedCount =
+    board?.columns.find((c) => c.status === 'SUGGESTED')?.orders.length ?? 0
+  const handleReset = async () => {
+    const onay = window.confirm(
+      `${suggestedCount} öneri sıfırlanacak; hepsi "İptal edildi" olarak işaretlenecek. ` +
+        'Zaten sipariş verilmiş kalemler bundan etkilenmez. Devam edilsin mi?',
+    )
+    if (!onay) return
+    await resetSuggestions()
+    void refreshNotifications(selectedSiteId)
+  }
+
+  // Teslim alım stoğu doğrudan artırmıyor: kullanıcı Stok Girişi sayfasına
+  // yönlendirilir, orada sipariş önceden seçili gelir ve tek yapılması
+  // gereken miktarı onaylayıp kaydetmektir. Böylece fiziksel giriş her
+  // zaman aynı doğrulamadan (aktif kalem kontrolü, denetim kaydı) geçer.
+  const handleReceive = (orderId: number) => {
+    navigate(`/yonetim/stok-girisi?orderId=${orderId}`)
   }
 
   const siteName =
@@ -102,6 +127,19 @@ export function OrdersPage() {
             <RefreshCw className="size-3.5" aria-hidden="true" />
             Yenile
           </button>
+
+          {isAdmin && suggestedCount > 0 && (
+            <button
+              type="button"
+              onClick={() => void handleReset()}
+              disabled={pending}
+              className="btn-secondary py-1.5 text-xs"
+              title="Henüz sipariş verilmemiş önerileri toplu iptal eder"
+            >
+              <RotateCcw className="size-3.5" aria-hidden="true" />
+              Önerileri Sıfırla
+            </button>
+          )}
 
           {isAdmin && (
             <button
@@ -161,6 +199,7 @@ export function OrdersPage() {
         canManage={isAdmin}
         pending={pending}
         onMove={(orderId, toStatus) => void handleMove(orderId, toStatus)}
+        onReceive={handleReceive}
       />
     </div>
   )

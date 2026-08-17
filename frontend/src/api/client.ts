@@ -34,6 +34,7 @@ import type {
   Order,
   OrderBoard,
   OrderGenerateResponse,
+  OrderResetResponse,
   OrderStatus,
   OverviewResponse,
   ParetoResponse,
@@ -346,6 +347,15 @@ export async function generateOrders(
   siteId?: number | null,
 ): Promise<OrderGenerateResponse> {
   const { data } = await http.post<OrderGenerateResponse>('/orders/generate', null, {
+    params: { site_id: siteId ?? undefined },
+  })
+  return data
+}
+
+export async function resetSuggestions(
+  siteId?: number | null,
+): Promise<OrderResetResponse> {
+  const { data } = await http.post<OrderResetResponse>('/orders/reset-suggestions', null, {
     params: { site_id: siteId ?? undefined },
   })
   return data

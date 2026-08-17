@@ -24,6 +24,7 @@ from ..schemas import (
     OrderCreate,
     OrderGenerateResponse,
     OrderOut,
+    OrderResetResponse,
     OrderTransitionRequest,
 )
 from .deps import AdminUser, CurrentUser, DbSession, ScopedSiteId, assert_site_access
@@ -159,6 +160,50 @@ async def generate_suggestions(
         message=(
             f"{len(created)} yeni sipariş önerisi oluşturuldu."
             + (f" {skipped} kalem için zaten açık sipariş vardı." if skipped else "")
+        ),
+    )
+
+
+@router.post("/reset-suggestions", response_model=OrderResetResponse)
+async def reset_suggestions(
+    session: DbSession,
+    admin: AdminUser,
+    site_id: ScopedSiteId = None,
+) -> OrderResetResponse:
+    """Henüz VERİLDİ'ye geçmemiş (ÖNERİLDİ) siparişleri toplu iptal eder.
+
+    Öneri üretimi aynı kalem/yerleşke için zaten AÇIK bir sipariş varsa
+    yenisini üretmez (bkz. `generate_suggestions`). Parametreler ya da stok
+    durumu değiştiğinde eski öneriler bu yüzden birikip yeniden üretimi
+    engelleyebilir; bu uç nokta o birikimi temizler ki bir sonraki
+    "Öneri Üret" çalıştırması sıfırdan, güncel verilerle başlasın.
+
+    Yalnızca ÖNERİLDİ durumundakiler etkilenir. VERİLDİ bir sipariş zaten
+    tedarikçiye iletilmiş bir taahhüttür — "sıfırlama" bunu iptal etmemeli;
+    o siparişin kendi "İptal et" düğmesi var.
+    """
+    rows = orders_repo.list_orders(
+        session, site_id=site_id, statuses=(OrderStatus.SUGGESTED.value,)
+    )
+
+    for order, _item, _site in rows:
+        orders_repo.apply_transition(
+            session,
+            order,
+            OrderStatus.CANCELLED.value,
+            username=admin.username,
+            note="Toplu sıfırlama: öneri yeniden üretilecek.",
+        )
+
+    session.commit()
+
+    count = len(rows)
+    return OrderResetResponse(
+        cancelled_count=count,
+        message=(
+            f"{count} öneri sıfırlandı."
+            if count
+            else "Sıfırlanacak öneri yok."
         ),
     )
 

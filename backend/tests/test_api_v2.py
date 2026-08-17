@@ -88,6 +88,13 @@ def viewer_headers(api) -> dict[str, str]:
     return _login(client, "izleyici", "viewer123")
 
 
+@pytest.fixture()
+def ceyhan_admin_headers(api) -> dict[str, str]:
+    """Petrol İşletmeleri Bölge Müdürlüğü (PIBM) yöneticisi."""
+    client, _ = api
+    return _login(client, "ceyhan.admin", "admin123")
+
+
 # ---------------------------------------------------------------------------
 # Kimlik doğrulama
 # ---------------------------------------------------------------------------
@@ -404,6 +411,109 @@ def test_order_board_has_three_columns(api, admin_headers):
     assert [c["status"] for c in board["columns"]] == ["SUGGESTED", "PLACED", "RECEIVED"]
     assert board["columns"][0]["label"] == "Önerildi"
     assert board["open_order_count"] > 0
+
+
+# ---------------------------------------------------------------------------
+# Öneri sıfırlama
+# ---------------------------------------------------------------------------
+
+def test_reset_cancels_only_suggested_orders(api, admin_headers):
+    """Sıfırlama yalnızca ÖNERİLDİ kayıtları etkiler, VERİLDİ olanı değil."""
+    client, _ = api
+    created = client.post("/api/orders/generate", headers=admin_headers).json()["created"]
+    assert len(created) > 1, "test için birden çok öneri gerekiyor"
+
+    placed_id = created[0]["id"]
+    client.post(
+        f"/api/orders/{placed_id}/transition", headers=admin_headers,
+        json={"to_status": "PLACED"},
+    )
+
+    response = client.post("/api/orders/reset-suggestions", headers=admin_headers)
+    assert response.status_code == 200
+    body = response.json()
+    assert body["cancelled_count"] == len(created) - 1
+
+    orders = {o["id"]: o for o in client.get("/api/orders", headers=admin_headers).json()}
+    assert orders[placed_id]["status"] == "PLACED"
+    for order in created[1:]:
+        assert orders[order["id"]]["status"] == "CANCELLED"
+
+
+def test_reset_lets_suggestions_regenerate(api, admin_headers):
+    """Sıfırlamadan sonra 'Öneri Üret' aynı kalemler için yeniden öneri üretmeli.
+
+    Öneri üretimi zaten AÇIK bir siparişi olan kalemi atlar (bkz.
+    `test_generate_is_idempotent`); sıfırlama bu birikimi temizlediği için
+    ikinci "Öneri Üret" çağrısı boş dönmemeli.
+    """
+    client, _ = api
+    first = client.post("/api/orders/generate", headers=admin_headers).json()["created"]
+    assert first
+
+    client.post("/api/orders/reset-suggestions", headers=admin_headers)
+
+    second = client.post("/api/orders/generate", headers=admin_headers).json()["created"]
+    assert len(second) == len(first)
+
+
+def test_reset_with_no_suggestions_is_a_no_op(api, admin_headers):
+    client, _ = api
+    response = client.post("/api/orders/reset-suggestions", headers=admin_headers)
+
+    assert response.status_code == 200
+    assert response.json() == {"cancelled_count": 0, "message": "Sıfırlanacak öneri yok."}
+
+
+def test_reset_does_not_touch_stock(api, admin_headers):
+    """Sıfırlama bir iptaldir, teslim alım değildir — stok seviyesi değişmemeli."""
+    client, factory = api
+    created = client.post("/api/orders/generate", headers=admin_headers).json()["created"]
+    order = created[0]
+
+    with factory() as session:
+        snapshot = session.scalar(
+            select(InventorySnapshot).where(
+                InventorySnapshot.site_id == order["site_id"],
+                InventorySnapshot.catalog_id == order["catalog_id"],
+            )
+        )
+        before = float(snapshot.quantity_on_hand)
+
+    client.post("/api/orders/reset-suggestions", headers=admin_headers)
+
+    with factory() as session:
+        snapshot = session.scalar(
+            select(InventorySnapshot).where(
+                InventorySnapshot.site_id == order["site_id"],
+                InventorySnapshot.catalog_id == order["catalog_id"],
+            )
+        )
+        assert float(snapshot.quantity_on_hand) == pytest.approx(before)
+
+
+def test_viewer_cannot_reset_suggestions(api, viewer_headers):
+    client, _ = api
+    response = client.post("/api/orders/reset-suggestions", headers=viewer_headers)
+    assert response.status_code == 403
+
+
+def test_site_admin_reset_is_scoped_to_own_site(api, admin_headers, ceyhan_admin_headers):
+    """Yerleşke yöneticisinin sıfırlaması başka birimin önerilerine dokunmamalı."""
+    client, _ = api
+    client.post("/api/orders/generate", headers=admin_headers)
+
+    all_orders = client.get("/api/orders", headers=admin_headers).json()
+    own_site = [o for o in all_orders if o["status"] == "SUGGESTED" and o["site_code"] == "PIBM"]
+    other_site = [o for o in all_orders if o["status"] == "SUGGESTED" and o["site_code"] != "PIBM"]
+    assert own_site, "test için Ceyhan biriminde en az bir öneri gerekiyor"
+    assert other_site, "test için başka bir birimde de öneri gerekiyor"
+
+    client.post("/api/orders/reset-suggestions", headers=ceyhan_admin_headers)
+
+    after = {o["id"]: o["status"] for o in client.get("/api/orders", headers=admin_headers).json()}
+    assert all(after[o["id"]] == "CANCELLED" for o in own_site)
+    assert all(after[o["id"]] == "SUGGESTED" for o in other_site)
 
 
 def test_full_order_lifecycle_updates_stock(api, admin_headers):

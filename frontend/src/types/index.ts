@@ -510,6 +510,11 @@ export interface OrderGenerateResponse {
   message: string
 }
 
+export interface OrderResetResponse {
+  cancelled_count: number
+  message: string
+}
+
 // --- Olaylar ve kök neden --------------------------------------------------
 
 export type RootCause = 'INSAN' | 'YONTEM' | 'MALZEME' | 'MAKINE' | 'OLCUM'
