@@ -64,10 +64,17 @@ def _to_order_out(order, item, site) -> OrderOut:
 async def list_orders(
     session: DbSession,
     _user: CurrentUser,
-    order_status: str | None = Query(None, alias="status", description="Duruma göre filtrele"),
+    order_status: list[str] | None = Query(
+        None,
+        alias="status",
+        description=(
+            "Duruma göre filtrele. Tekrarlanabilir (?status=RECEIVED&status=CANCELLED) "
+            "— Sipariş Geçmişi sayfası kapanmış iki durumu birlikte bu şekilde ister."
+        ),
+    ),
     site_id: ScopedSiteId = None,
 ) -> list[OrderOut]:
-    statuses = (order_status,) if order_status else None
+    statuses = tuple(order_status) if order_status else None
     rows = orders_repo.list_orders(session, site_id=site_id, statuses=statuses)
     return [_to_order_out(order, item, site) for order, item, site in rows]
 
@@ -80,11 +87,16 @@ async def order_board(
 ) -> OrderBoard:
     """Kanban panosu: siparişler durum sütunlarına ayrılmış halde.
 
-    İptal edilenler panoda gösterilmez; pano açık iş akışını temsil eder.
-    Sütun sırası `ORDER_BOARD_COLUMNS` ile sabitlenir, böylece arayüz
-    sıralamayı kendi kurgulamak zorunda kalmaz.
+    Yalnızca eylem bekleyen durumlar gösterilir (bkz. `ORDER_BOARD_COLUMNS`).
+    TESLİM ALINDI ve İPTAL EDİLDİ pano üzerinde birikmesin diye sorgunun
+    kendisinde dışlanır — yalnızca son adımda süzülselerdi, sistem yaşlandıkça
+    büyüyen bir geçmişi her pano yüklemesinde gereksiz yere çekerdik. Sütun
+    sırası `ORDER_BOARD_COLUMNS` ile sabitlenir, böylece arayüz sıralamayı
+    kendi kurgulamak zorunda kalmaz.
     """
-    rows = orders_repo.list_orders(session, site_id=site_id)
+    rows = orders_repo.list_orders(
+        session, site_id=site_id, statuses=tuple(s.value for s in ORDER_BOARD_COLUMNS)
+    )
     grouped: dict[str, list[OrderOut]] = {s.value: [] for s in ORDER_BOARD_COLUMNS}
 
     for order, item, site in rows:

@@ -9,7 +9,7 @@
 
 import { useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { CheckCircle2, ClipboardList, RefreshCw, RotateCcw, Sparkles } from 'lucide-react'
+import { CheckCircle2, ClipboardList, History, RefreshCw, RotateCcw, Sparkles } from 'lucide-react'
 import { useAuthStore } from '../store/useAuthStore'
 import { useCatalogStore } from '../store/useCatalogStore'
 import { useNotificationStore } from '../store/useNotificationStore'
@@ -126,6 +126,16 @@ export function OrdersPage() {
           >
             <RefreshCw className="size-3.5" aria-hidden="true" />
             Yenile
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigate('/siparisler/gecmis')}
+            className="btn-secondary py-1.5 text-xs"
+            title="Teslim alınan ve iptal edilen siparişler"
+          >
+            <History className="size-3.5" aria-hidden="true" />
+            Geçmiş
           </button>
 
           {isAdmin && suggestedCount > 0 && (

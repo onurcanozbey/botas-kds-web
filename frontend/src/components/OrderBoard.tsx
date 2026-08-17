@@ -2,7 +2,11 @@
  * Sipariş Kanban Panosu
  * =======================
  *
- * Üç sütun: Önerildi → Verildi → Teslim Alındı.
+ * İki sütun: Önerildi → Verildi. Teslim Alındı ve İptal Edildi panoda
+ * gösterilmez — ikisi de uç durumdur ve süresiz birikip panoyu
+ * büyütmemeleri için "Sipariş Geçmişi" sayfasına taşındı
+ * (`OrderHistoryPage`). Backend zaten yalnızca bu iki sütunun verisini
+ * gönderiyor (`ORDER_BOARD_COLUMNS`); burada ayrıca filtrelemeye gerek yok.
  *
  * Kartlardaki eylem düğmeleri, backend'in her sipariş için gönderdiği
  * `allowed_transitions` listesinden üretilir. İzin verilen geçişler
@@ -29,11 +33,6 @@ import { EmptyState, Spinner } from './ui'
 const COLUMN_STYLE: Record<string, { header: string; icon: typeof Clock; accent: string }> = {
   SUGGESTED: { header: 'bg-caution-50 text-caution-800', icon: Clock, accent: 'border-caution-200' },
   PLACED: { header: 'bg-brand-50 text-brand-800', icon: Truck, accent: 'border-brand-200' },
-  RECEIVED: {
-    header: 'bg-healthy-50 text-healthy-800',
-    icon: PackageCheck,
-    accent: 'border-healthy-200',
-  },
 }
 
 const TRANSITION_LABEL: Record<OrderStatus, string> = {
@@ -159,7 +158,7 @@ function OrderCard({
 
 export function OrderBoard({ columns, canManage, pending, onMove, onReceive }: Props) {
   return (
-    <div className="grid gap-4 lg:grid-cols-3">
+    <div className="grid gap-4 sm:grid-cols-2">
       {columns.map((column) => {
         const style = COLUMN_STYLE[column.status] ?? COLUMN_STYLE.SUGGESTED
         const Icon = style.icon

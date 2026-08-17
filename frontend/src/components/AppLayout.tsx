@@ -23,6 +23,7 @@ import {
   BarChart3,
   Building2,
   ClipboardList,
+  History,
   Inbox,
   Layers,
   LayoutGrid,
@@ -101,6 +102,12 @@ const NAV_SECTIONS: NavSection[] = [
         access: 'analyst',
         badge: 'orders_awaiting_action',
         badgeLabel: 'karar bekleyen sipariş önerisi',
+      },
+      {
+        to: '/siparisler/gecmis',
+        label: 'Sipariş Geçmişi',
+        icon: History,
+        access: 'analyst',
       },
       {
         to: '/yonetim/stok-girisi',

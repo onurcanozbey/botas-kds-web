@@ -123,6 +123,12 @@ export const USER_STATUS_BADGE: Record<string, string> = {
   SUSPENDED: 'bg-slate-100 text-slate-600 ring-1 ring-slate-200',
 }
 
+/** Sipariş Geçmişi tablosundaki durum rozetleri — yalnızca uç durumlar. */
+export const ORDER_STATUS_BADGE: Record<string, string> = {
+  RECEIVED: 'bg-healthy-50 text-healthy-700 ring-1 ring-healthy-200',
+  CANCELLED: 'bg-slate-100 text-slate-500 ring-1 ring-slate-200',
+}
+
 export const ROLE_BADGE: Record<string, string> = {
   SUPER_ADMIN: 'bg-brand-600 text-white',
   SITE_ADMIN: 'bg-brand-100 text-brand-800',

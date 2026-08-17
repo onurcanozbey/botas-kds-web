@@ -170,11 +170,20 @@ ORDER_STATUS_LABELS: dict[str, str] = {
     OrderStatus.CANCELLED: "İptal Edildi",
 }
 
-#: Kanban panosunda gösterilecek sütunlar (iptal edilenler ayrı listelenir).
+#: Kanban panosunda gösterilecek sütunlar — yalnızca ELDE EYLEM bekleyen
+#: siparişler. TESLİM ALINDI ve İPTAL EDİLDİ uç durumlardır; pano üzerinde
+#: kalıcı olarak birikip listeyi büyütmemeleri için buraya alınmazlar.
+#: Kapanmış siparişler `GET /api/orders?status=RECEIVED&status=CANCELLED`
+#: ile "Sipariş Geçmişi" sayfasından görülür.
 ORDER_BOARD_COLUMNS: tuple[OrderStatus, ...] = (
     OrderStatus.SUGGESTED,
     OrderStatus.PLACED,
+)
+
+#: Uç (kapanmış) durumlar — panodan çıkıp geçmişe düşerler.
+CLOSED_ORDER_STATUSES: tuple[OrderStatus, ...] = (
     OrderStatus.RECEIVED,
+    OrderStatus.CANCELLED,
 )
 
 

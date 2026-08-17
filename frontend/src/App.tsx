@@ -38,6 +38,7 @@ import { AnalysisPage } from './pages/AnalysisPage'
 import { InventoryPage } from './pages/InventoryPage'
 import { LoginPage } from './pages/LoginPage'
 import { MyTicketsPage } from './pages/MyTicketsPage'
+import { OrderHistoryPage } from './pages/OrderHistoryPage'
 import { OrdersPage } from './pages/OrdersPage'
 import { OverviewPage } from './pages/OverviewPage'
 import { RootCausePage } from './pages/RootCausePage'
@@ -170,6 +171,14 @@ function AppRoutes() {
         element={
           <Protected access="noPlainUser">
             <OrdersPage />
+          </Protected>
+        }
+      />
+      <Route
+        path="/siparisler/gecmis"
+        element={
+          <Protected access="noPlainUser">
+            <OrderHistoryPage />
           </Protected>
         }
       />

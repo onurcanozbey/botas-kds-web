@@ -335,11 +335,21 @@ export async function fetchOrderBoard(siteId?: number | null): Promise<OrderBoar
 
 export async function fetchOrders(params?: {
   siteId?: number | null
-  status?: OrderStatus
+  /** Birden çok durum verilebilir (Sipariş Geçmişi: TESLİM ALINDI + İPTAL EDİLDİ). */
+  status?: OrderStatus | OrderStatus[]
 }): Promise<Order[]> {
-  const { data } = await http.get<Order[]>('/orders', {
-    params: { site_id: params?.siteId ?? undefined, status: params?.status },
-  })
+  // `status` bir dizi olduğunda axios'un varsayılan diziyi nasıl
+  // serileştireceğine güvenmek yerine sorgu dizesi burada elle kuruluyor:
+  // FastAPI tarafı `?status=RECEIVED&status=CANCELLED` (tekrarlanan anahtar)
+  // bekliyor, `status[]=...` değil.
+  const query = new URLSearchParams()
+  if (params?.siteId != null) query.set('site_id', String(params.siteId))
+  if (params?.status) {
+    for (const s of Array.isArray(params.status) ? params.status : [params.status]) {
+      query.append('status', s)
+    }
+  }
+  const { data } = await http.get<Order[]>('/orders', { params: query })
   return data
 }
 

@@ -403,14 +403,60 @@ def test_viewer_cannot_generate_orders(api, viewer_headers):
     assert client.post("/api/orders/generate", headers=viewer_headers).status_code == 403
 
 
-def test_order_board_has_three_columns(api, admin_headers):
+def test_order_board_has_two_columns(api, admin_headers):
+    """Pano yalnızca eylem bekleyen durumları gösterir.
+
+    TESLİM ALINDI ve İPTAL EDİLDİ uç durumdur; panoda süresiz birikmesinler
+    diye Sipariş Geçmişi sayfasına taşındı (bkz. `test_received_orders_
+    disappear_from_the_board_and_appear_in_history`).
+    """
     client, _ = api
     client.post("/api/orders/generate", headers=admin_headers)
     board = client.get("/api/orders/board", headers=admin_headers).json()
 
-    assert [c["status"] for c in board["columns"]] == ["SUGGESTED", "PLACED", "RECEIVED"]
+    assert [c["status"] for c in board["columns"]] == ["SUGGESTED", "PLACED"]
     assert board["columns"][0]["label"] == "Önerildi"
-    assert board["open_order_count"] > 0
+
+
+def test_received_orders_disappear_from_the_board_and_appear_in_history(
+    api, admin_headers
+):
+    client, _ = api
+    order = client.post("/api/orders/generate", headers=admin_headers).json()["created"][0]
+    client.post(
+        f"/api/orders/{order['id']}/transition", headers=admin_headers,
+        json={"to_status": "PLACED"},
+    )
+    client.post(
+        f"/api/orders/{order['id']}/transition", headers=admin_headers,
+        json={"to_status": "RECEIVED"},
+    )
+
+    board = client.get("/api/orders/board", headers=admin_headers).json()
+    board_ids = {o["id"] for column in board["columns"] for o in column["orders"]}
+    assert order["id"] not in board_ids
+
+    history = client.get(
+        "/api/orders?status=RECEIVED&status=CANCELLED", headers=admin_headers
+    ).json()
+    assert order["id"] in {o["id"] for o in history}
+
+
+def test_cancelled_orders_also_appear_in_history(api, admin_headers):
+    client, _ = api
+    order = client.post("/api/orders/generate", headers=admin_headers).json()["created"][0]
+    client.post(
+        f"/api/orders/{order['id']}/transition", headers=admin_headers,
+        json={"to_status": "CANCELLED"},
+    )
+
+    history = client.get(
+        "/api/orders?status=RECEIVED&status=CANCELLED", headers=admin_headers
+    ).json()
+    assert order["id"] in {o["id"] for o in history}
+
+    received_only = client.get("/api/orders?status=RECEIVED", headers=admin_headers).json()
+    assert order["id"] not in {o["id"] for o in received_only}
 
 
 # ---------------------------------------------------------------------------
