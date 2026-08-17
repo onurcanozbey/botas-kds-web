@@ -156,37 +156,6 @@ export function LoginPage() {
             yöneticinizle iletişime geçin.
           </p>
         </div>
-
-        {/* PoC kolaylığı: demo hesaplar. Gerçek dağıtımda kaldırılmalıdır. */}
-        <details className="mt-4 rounded-lg bg-white/10 px-4 py-3 text-xs text-brand-50 ring-1 ring-white/20">
-          <summary className="cursor-pointer font-medium text-white">
-            Demo hesapları (yalnızca kavram kanıtı)
-          </summary>
-          <table className="mt-2 w-full">
-            <tbody className="[&_td]:py-0.5">
-              <tr>
-                <td className="pr-3 font-mono">admin</td>
-                <td className="pr-3 font-mono text-brand-200">admin123</td>
-                <td>Sistem yöneticisi</td>
-              </tr>
-              <tr>
-                <td className="pr-3 font-mono">ceyhan.admin</td>
-                <td className="pr-3 font-mono text-brand-200">admin123</td>
-                <td>Yerleşke yöneticisi</td>
-              </tr>
-              <tr>
-                <td className="pr-3 font-mono">ceyhan.kullanici</td>
-                <td className="pr-3 font-mono text-brand-200">kullanici123</td>
-                <td>Saha kullanıcısı</td>
-              </tr>
-              <tr>
-                <td className="pr-3 font-mono">izleyici</td>
-                <td className="pr-3 font-mono text-brand-200">viewer123</td>
-                <td>Görüntüleyici</td>
-              </tr>
-            </tbody>
-          </table>
-        </details>
       </div>
     </div>
   )
