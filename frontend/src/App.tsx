@@ -33,6 +33,7 @@ import {
 } from './components/RouteGuard'
 import { AdminCatalogPage } from './pages/AdminCatalogPage'
 import { AdminOrgPage } from './pages/AdminOrgPage'
+import { NewProductPage } from './pages/NewProductPage'
 import { AdminUsersPage } from './pages/AdminUsersPage'
 import { AnalysisPage } from './pages/AnalysisPage'
 import { InventoryPage } from './pages/InventoryPage'
@@ -226,6 +227,14 @@ function AppRoutes() {
       />
 
       {/* --- Sistem yöneticisi: kurum geneli ayarlar --- */}
+      <Route
+        path="/yonetim/yeni-urun"
+        element={
+          <Protected access="superAdmin">
+            <NewProductPage />
+          </Protected>
+        }
+      />
       <Route
         path="/yonetim/katalog"
         element={

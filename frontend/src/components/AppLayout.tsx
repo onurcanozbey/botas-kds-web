@@ -122,6 +122,12 @@ const NAV_SECTIONS: NavSection[] = [
     items: [
       { to: '/yonetim/kullanicilar', label: 'Kullanıcılar', icon: UserCheck, access: 'admin' },
       {
+        to: '/yonetim/yeni-urun',
+        label: 'Yeni Ürün Ekle',
+        icon: PackagePlus,
+        access: 'superAdmin',
+      },
+      {
         to: '/yonetim/katalog',
         label: 'Ürünler & Parametreler',
         icon: Settings2,

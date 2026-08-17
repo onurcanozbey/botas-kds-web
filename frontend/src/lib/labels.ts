@@ -52,6 +52,46 @@ export const POLICY_BADGE: Record<string, string> = {
   MRP_LITE: 'bg-caution-50 text-caution-700 ring-1 ring-caution-200',
 }
 
+/**
+ * Hesaplama motorları ve ne zaman seçilecekleri. Kategori oluşturulan iki
+ * yerde de (Kategori & Bölge, Yeni Ürün Ekle) aynı liste kullanılıyor —
+ * ikisi ayrı ayrı tanımlansaydı biri güncellenip diğeri unutulabilirdi.
+ */
+export const POLICY_OPTIONS: Array<{
+  value: 'WEIBULL_EOQ' | 'NEWSVENDOR_FEFO' | 'EOQ_PERIODIC' | 'MINMAX_CRITICAL' | 'MRP_LITE'
+  label: string
+  hint: string
+}> = [
+  {
+    value: 'WEIBULL_EOQ',
+    label: 'Weibull + EOQ',
+    hint: 'Talep bir arıza sürecidir; cihaz yaşlandıkça değişir (donanım, elektronik).',
+  },
+  {
+    value: 'NEWSVENDOR_FEFO',
+    label: 'Newsvendor + FEFO',
+    hint: 'Elde kalan stok değersizleşir; raf ömrü kısıtı var (gıda).',
+  },
+  {
+    value: 'EOQ_PERIODIC',
+    label: 'EOQ + periyodik gözden geçirme',
+    hint: 'Yavaş devreden kalem; sürekli izlemenin idari maliyeti faydasından yüksek.',
+  },
+  {
+    value: 'MINMAX_CRITICAL',
+    label: 'Min-Max (kritik)',
+    hint: 'Ucuz ama yokluğu operasyonu durdurur; bulunabilirlik maliyetin önünde (KKD).',
+  },
+  {
+    value: 'MRP_LITE',
+    label: 'Proje bazlı MRP',
+    hint: 'Düzensiz, patlamalı talep; ortalama hiçbir ayda gerçekleşmez (inşaat).',
+  },
+]
+
+/** Bu motorlar sabit takvimde gözden geçirilir; aralık girilmesi gerekir. */
+export const PERIODIC_POLICIES: string[] = ['EOQ_PERIODIC', 'NEWSVENDOR_FEFO', 'MRP_LITE']
+
 export const ROOT_CAUSE_COLOR: Record<string, string> = {
   INSAN: 'var(--color-series-1)',
   YONTEM: 'var(--color-series-2)',
