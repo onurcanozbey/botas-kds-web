@@ -36,13 +36,30 @@ async def lifespan(_app: FastAPI):
     `seed_database` dolu bir veritabanına dokunmaz, bu yüzden her açılışta
     güvenle çağrılabilir. Böylece yeni bir geliştirici depoyu klonlayıp
     tek komutla çalışan bir sistem elde eder.
-    """
-    create_all()
 
-    from .db.seed import seed_database
+    **Sunucusuz ortamda maliyetli olan kısım atlanıyor.** `create_all()`
+    her tablo için var mı diye ayrı bir sorgu atıyor (13 tablo = 13 round
+    trip); veritabanı zaten doluysa bunun hiçbir faydası yok. Uzak bir
+    veritabanına her soğuk başlangıçta bağlanan bir fonksiyonda bu, saniyeler
+    mertebesinde gereksiz gecikme demek. Önce tek bir hafif sorguyla
+    ("dolu mu?") kontrol ediyoruz; yalnızca boşsa (ilk kurulum) şemayı
+    oluşturup veriyi yüklüyoruz.
+    """
+    from .db.seed import is_seeded, seed_database
 
     with SessionLocal() as session:
-        seed_database(session)
+        try:
+            already_seeded = is_seeded(session)
+        except Exception:
+            # Tablolar henüz hiç oluşturulmamış (ilk kurulum) — "dolu mu?"
+            # sorgusu bu durumda hata verir, bu da "boş" ile aynı anlama gelir.
+            session.rollback()
+            already_seeded = False
+
+    if not already_seeded:
+        create_all()
+        with SessionLocal() as session:
+            seed_database(session)
 
     yield
 
