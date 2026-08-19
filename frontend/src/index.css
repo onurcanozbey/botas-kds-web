@@ -8,21 +8,29 @@
 --------------------------------------------------------------------------- */
 @theme {
   /* Kurumsal ana renk — BOTAŞ kırmızısı.
-     Panel kırmızı/beyaz ağırlıklı olduğu için ana renk artık lacivert değil
+     600 tonu, kurumun gerçek amblem dosyasından (frontend/src/assets/
+     botas-amblem.png) piksel örneklemesiyle ölçüldü: #E20612. Önceki
+     değer (#B3151D) elle seçilmiş, amblemden daha koyu/donuk bir
+     tahmindi. Skalanın geri kalanı (50-900), eski skaladaki beyaza/siyaha
+     harmanlama ORANLARI aynı ölçekle bu yeni taban rengine uygulanarak
+     üretildi — böylece tonlar arası geçiş tutarlılığı korunuyor.
+
+     Panel kırmızı/beyaz ağırlıklı olduğu için ana renk lacivert değil
      kırmızı. Bu bir sorun doğuruyor: kırmızı, stok uyarılarında da
-     "kritik" anlamı taşıyor. Ayrımı TON üzerinden kuruyoruz — marka
-     kırmızısı koyu ve doygun (bordoya çalan), uyarı kırmızısı ise parlak
-     ve turuncuya çalan. Yan yana geldiklerinde birbirine karışmıyorlar. */
-  --color-brand-50: #fdf2f3;
-  --color-brand-100: #fbe0e2;
-  --color-brand-200: #f6c2c6;
-  --color-brand-300: #ec949b;
-  --color-brand-400: #de5f6a;
-  --color-brand-500: #cc3844;
-  --color-brand-600: #b3151d;
-  --color-brand-700: #96131a;
-  --color-brand-800: #7a1218;
-  --color-brand-900: #5f1014;
+     "kritik" anlamı taşıyor. Ayrımı HUE üzerinden kuruyoruz — marka
+     kırmızısı saf kırmızıya yakın (~357°), uyarı kırmızısı turuncuya
+     çalıyor (~18°); yaklaşık 21° hue farkı yan yana geldiklerinde
+     karışmalarını engelliyor. */
+  --color-brand-50: #fef8f9;
+  --color-brand-100: #fdf2f3;
+  --color-brand-200: #fce2e3;
+  --color-brand-300: #f8c1c4;
+  --color-brand-400: #f29398;
+  --color-brand-500: #ec5860;
+  --color-brand-600: #e20612;
+  --color-brand-700: #bd050f;
+  --color-brand-800: #9a040c;
+  --color-brand-900: #78030a;
 
   /* Durum renkleri - stok uyarı seviyeleri.
      Kritik ton bilerek parlak/turuncumsu: koyu marka kırmızısıyla aynı
@@ -48,7 +56,7 @@
   /* Grafik serisi paleti - donanım türlerine sırayla atanır.
      Ardışık renkler arasında hem ton hem parlaklık farkı olacak şekilde
      seçildi; böylece renk körlüğünde ve gri baskıda da ayırt edilebilirler. */
-  --color-series-1: #b3151d;
+  --color-series-1: #e20612;
   --color-series-2: #1f4e9c;
   --color-series-3: #178a72;
   --color-series-4: #e0761b;
